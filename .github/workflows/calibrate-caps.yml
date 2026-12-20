@@ -34,13 +34,32 @@ jobs:
       - name: calibrate task caps on pinned ubuntu-24.04 runner
         env:
           BUDGET: ${{ inputs.budget || '30' }}
+        # The step fails (and prints a ::error:: line per task) when a draft
+        # dense-op cap does not fit; the summary and the artifact are written
+        # either way. pinned_runner in caps.json is read from the runner's
+        # environment, not declared here.
         run: |
+          set +e
           uv run --frozen --no-dev python calibration/calibrate_caps.py \
-            --budget "$BUDGET" --pinned-runner --out "$RUNNER_TEMP/caps.json"
+            --budget "$BUDGET" --out "$RUNNER_TEMP/caps.json"
+          rc=$?
+          set -e
           {
             echo "### Calibrated caps (pinned ubuntu-24.04 runner)"
             echo ""
+            if [ "$rc" -ne 0 ]; then
+              echo "**At least one draft dense-op cap does not fit the budget (exit $rc).**"
+              echo ""
+            fi
             echo '```json'
-            cat "$RUNNER_TEMP/caps.json"
+            cat "$RUNNER_TEMP/caps.json" || echo "caps.json was not written"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: keep caps.json for the freeze PR to cite
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: caps
+          path: ${{ runner.temp }}/caps.json
+          if-no-files-found: warn

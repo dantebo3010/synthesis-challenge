@@ -38,7 +38,7 @@ A frozen task is never edited. Replacing one means retiring its id and adding a 
    - the 12-qubit limit.
 
    It refuses a task that fails any of them.
-3. **Calibrate the caps** with `calibration/calibrate_caps.py` on the pinned `ubuntu-24.04` runner (via the `calibrate-caps` workflow, `.github/workflows/calibrate-caps.yml`), never on a workstation. The caps must let a worst-case legal circuit verify within 30 s.
+3. **Calibrate the caps** with `calibration/calibrate_caps.py` on the pinned `ubuntu-24.04` runner (via the `calibrate-caps` workflow, `.github/workflows/calibrate-caps.yml`), never on a workstation. The caps must let a worst-case legal circuit verify within 30 s. The workflow fails when a draft dense-op cap does not fit, and keeps `caps.json` as a run artifact for the freeze pull request to cite; its `pinned_runner` and `runner` fields are read from the runner's environment, including the image version.
 4. **Seed the baselines** before the task opens: `uv run --frozen python baselines/baselines.py --task <id> --source-revision <commit>`. Then list the new baseline ids under `baselines` in `suite/suite.json`.
 5. **Bump the suite's minor version** (recording the prior version in `compatible_versions` in `suite/suite.json` so previously merged immutable entries stay valid), re-pin the manifest and run the tests.
 

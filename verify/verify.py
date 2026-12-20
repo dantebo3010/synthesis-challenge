@@ -773,11 +773,21 @@ def accepted_suite_versions(suite: dict, *, require_current: bool = False):
     are added). Prior versions listed under `compatible_versions` in suite.json
     remain valid for committed entries on the board and compatibility sweeps;
     newly submitted PRs pass `require_current=True` so they name `suite["version"]`.
+
+    `compatible_versions` must be absent or a list of non-empty strings; anything
+    else is a fault in trusted data and raises ValueError, rather than being
+    read character by character (a string) or by its keys (a dict).
     """
-    current = suite["version"]
+    current = suite.get("version")
+    if not isinstance(current, str) or not current:
+        raise ValueError("suite.json: version must be a non-empty string")
+    compatible = suite.get("compatible_versions", [])
+    if not isinstance(compatible, list) or not all(isinstance(v, str) and v for v in compatible):
+        raise ValueError("suite.json: compatible_versions must be a list of version strings, "
+                         f"such as [\"0.1.0-draft\"], not {compatible!r}")
     if require_current:
         return (current,)
-    extra = [v for v in suite.get("compatible_versions", ()) if isinstance(v, str) and v != current]
+    extra = [v for v in dict.fromkeys(compatible) if v != current]
     return (current, *extra)
 
 

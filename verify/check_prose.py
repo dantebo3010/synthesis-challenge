@@ -31,7 +31,8 @@ PUBLIC_REPOSITORIES (a reader of this public repository may not be able to
 open it), in the PR body and notes and, on a pull request, in every line the
 change adds and every commit message it carries; leftover tool
 scaffolding (an unedited `synth submit` draft footer, HTML comments, unticked
-checklist boxes, TODO markers); session URLs; and a note `notes/<id>.md` whose
+checklist boxes, TODO markers, the pull request template's unfilled
+placeholders); session URLs; and a note `notes/<id>.md` whose
 `<id>` names no `submissions/<id>/` entry in the tree.
 
 When `--pr-author` is given (CI always passes it), every fieldnote the PR
@@ -159,6 +160,15 @@ SCAFFOLDING = (
     ("HTML comment left in the text", re.compile(r"<!--")),
     ("unticked checklist box", re.compile(r"^\s*[-*]\s*\[ \]", re.M)),
     ("TODO/FIXME placeholder", re.compile(r"\b(TODO|FIXME|TBD)\b")),
+    # The placeholders of .github/pull_request_template.md, matched exactly so
+    # that prose naming a placeholder elsewhere (`submissions/<id>/`,
+    # `task <task id>` in a verifier message) is not refused.
+    ("unfilled pull request template placeholder", re.compile(
+        r"\*\*Task:\*\*\s*`<task id>`"
+        r"|<what you did, in a sentence or two>"
+        r"|AUTHOR=<your-github-login>"
+        r"|\b(?:T-count|T-depth|ancillas) <n>"
+        r"|<none, or the model and tool")),
 )
 
 # Backticked span, or a bare slash-separated token.

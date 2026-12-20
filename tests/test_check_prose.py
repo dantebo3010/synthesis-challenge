@@ -210,10 +210,56 @@ def test_sample_pr_body_passes_against_the_real_tree(tmp_path):
     assert "prose check ok" in r.stdout
 
 
-def test_pull_request_template_passes_prose_check():
-    r = run("--files", "--body-file", ROOT / ".github" / "pull_request_template.md")
+TEMPLATE = ROOT / ".github" / "pull_request_template.md"
+
+# What a contributor writes in place of each placeholder of the template.
+TEMPLATE_FILLS = {
+    "`<task id>`": "`molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3`",
+    "<what you did, in a sentence or two>": "Second-order Trotter with commuting groups, synthesized with gridsynth.",
+    "<your-github-login>": "octocat",
+    "T-count <n>, T-depth <n>, ancillas <n>": "T-count 120, T-depth 60, ancillas 0",
+    "<none, or the model and tool, also recorded in provenance.agent_model and provenance.agent_harness>": "none",
+}
+
+
+def test_untouched_pull_request_template_is_refused():
+    r = run("--files", "--body-file", TEMPLATE)
+    assert r.returncode == 1, r.stdout
+    assert "unfilled pull request template placeholder" in r.stdout
+
+
+def test_filled_in_pull_request_template_passes(tmp_path):
+    # The trap this guards against: a contributor who fills in every field and
+    # keeps the template's guidance must not be refused for the guidance itself.
+    body = TEMPLATE.read_text()
+    for placeholder, fill in TEMPLATE_FILLS.items():
+        assert placeholder in body, f"template no longer carries {placeholder!r}; update TEMPLATE_FILLS"
+        body = body.replace(placeholder, fill)
+    path = tmp_path / "body.md"
+    path.write_text(body)
+    r = run("--files", "--body-file", path)
     assert r.returncode == 0, r.stdout
     assert "prose check ok" in r.stdout
+
+
+@pytest.mark.parametrize("placeholder", list(TEMPLATE_FILLS))
+def test_each_unfilled_template_placeholder_is_caught(tmp_path, placeholder):
+    body = TEMPLATE.read_text()
+    for other, fill in TEMPLATE_FILLS.items():
+        if other != placeholder:
+            body = body.replace(other, fill)
+    path = tmp_path / "body.md"
+    path.write_text(body)
+    r = run("--files", "--body-file", path)
+    assert r.returncode == 1, r.stdout
+    assert "unfilled pull request template placeholder" in r.stdout
+
+
+@pytest.mark.parametrize("text", ["the verifier says `line 2: expected 'task <task id>'`",
+                                  "each entry lives in `submissions/<id>/`",
+                                  "the frontier takes `synth.py frontier <task id>`"])
+def test_placeholders_outside_the_template_are_not_scaffolding(tree, text):
+    assert problems_for(text, tree) == []
 
 
 @pytest.mark.parametrize(
