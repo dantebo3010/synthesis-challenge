@@ -66,6 +66,6 @@ git commit -m "Submit <your-id>"
 make preflight AUTHOR=<github-login>
 ```
 
-`make preflight` (and `cli/synth.py preflight` / `format`) automatically detects the remote pointing to `unitaryfoundation/synthesis-challenge` (e.g., `upstream/main`, falling back to `origin/main`). Pass `BASE=<ref>` to override the base ref.
+`make preflight` (and `cli/synth.py preflight` / `format`) detects the remote pointing to `unitaryfoundation/synthesis-challenge` and diffs against its `main` (e.g., `upstream/main`, falling back to `origin/main`). Only `make preflight` fetches it first, and it stops if the fetch fails. Pass `BASE=<ref>` to override the base ref.
 
 For the full rules, see [`../SUBMIT.md`](../SUBMIT.md) and [`../README.md`](../README.md).

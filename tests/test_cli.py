@@ -470,3 +470,54 @@ def test_starter_example_trotter_supports_controlled_tasks(tmp_path):
     gates = json.loads(out_gates.read_text())
     assert len(gates) > 0 and any(0 in g[1:] for g in gates)
 
+def test_trailing_slash_remote_url_matches_the_repo():
+    assert synth._remote_matches_repo("https://github.com/unitaryfoundation/synthesis-challenge/", synth.REPO)
+    assert synth._remote_matches_repo("https://github.com/unitaryfoundation/synthesis-challenge.git/", synth.REPO)
+
+
+def test_unfetched_upstream_falls_back_to_origin_main_with_a_note(tmp_path, capsys):
+    # A fork clone that has just run `git remote add upstream`: upstream/main does not exist yet.
+    # The offline pre-push hook must not fail every push on the missing ref.
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    git("remote", "add", "origin", "https://github.com/alice/synthesis-challenge.git")
+    git("remote", "add", "upstream", "https://github.com/unitaryfoundation/synthesis-challenge.git")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    assert synth.default_base_ref(tmp_path) == "origin/main"
+    err = capsys.readouterr().err
+    assert "upstream/main has not been fetched" in err and "git fetch upstream main" in err
+
+    # Once fetched, upstream/main is used, with no note.
+    git("update-ref", "refs/remotes/upstream/main", "HEAD")
+    assert synth.default_base_ref(tmp_path) == "upstream/main"
+    assert capsys.readouterr().err == ""
+
+
+def test_make_preflight_stops_when_the_fetch_fails(tmp_path):
+    # A fork clone whose upstream cannot be fetched: make must stop at the fetch, not go on to run the
+    # checks against a stale base. A stub cli/synth.py names the remote and records whether preflight ran.
+    import shutil
+    if shutil.which("make") is None:
+        pytest.skip("make not installed")
+    shutil.copy(ROOT / "Makefile", tmp_path / "Makefile")
+    (tmp_path / "cli").mkdir()
+    (tmp_path / "cli" / "synth.py").write_text(
+        "def default_upstream_remote():\n    return 'upstream'\n"
+        "if __name__ == '__main__':\n    print('PREFLIGHT RAN')\n"
+    )
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    git("remote", "add", "upstream", str(tmp_path / "missing"))
+    proc = subprocess.run(["make", "-s", "preflight", "AUTHOR=alice", "PY=" + sys.executable],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert proc.returncode != 0
+    assert "PREFLIGHT RAN" not in proc.stdout
+
+    # An explicit BASE on an unfetchable remote stops too; a local branch name is not fetched.
+    proc = subprocess.run(["make", "-s", "preflight", "AUTHOR=alice", "BASE=upstream/main", "PY=" + sys.executable],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert proc.returncode != 0 and "PREFLIGHT RAN" not in proc.stdout
+    proc = subprocess.run(["make", "-s", "preflight", "AUTHOR=alice", "BASE=feature/x", "PY=" + sys.executable],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0 and "PREFLIGHT RAN" in proc.stdout

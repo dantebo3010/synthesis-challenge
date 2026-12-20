@@ -23,13 +23,17 @@ format:
 
 preflight:
 	@test -n "$(AUTHOR)" || { echo "usage: make preflight AUTHOR=<your GitHub login>"; exit 2; }
-	@base="$(BASE)"; \
+	@# set -e: a failed fetch stops here, rather than checking against a stale base.
+	@set -e; base="$(BASE)"; \
 	if [ -z "$$base" ]; then \
 		remote=$$($(PY) -c "import sys; sys.path.insert(0, 'cli'); import synth; print(synth.default_upstream_remote())"); \
 		git fetch -q "$$remote" main; \
 		base="$$remote/main"; \
 	else \
-		case "$$base" in */*) r="$${base%%/*}"; b="$${base#*/}"; git remote get-url "$$r" >/dev/null 2>&1 && git fetch -q "$$r" "$$b" || true ;; esac; \
+		case "$$base" in */*) \
+			r="$${base%%/*}"; b="$${base#*/}"; \
+			if git remote get-url "$$r" >/dev/null 2>&1; then git fetch -q "$$r" "$$b"; fi ;; \
+		esac; \
 	fi; \
 	$(PY) cli/synth.py preflight --author $(AUTHOR) --base "$$base"
 

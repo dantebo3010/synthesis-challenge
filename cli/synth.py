@@ -40,7 +40,7 @@ REPO = "unitaryfoundation/synthesis-challenge"
 
 def _remote_matches_repo(url: str, repo: str) -> bool:
     """True when a git remote URL points at GitHub repository `owner/name`."""
-    low = url.strip().lower()
+    low = url.strip().lower().rstrip("/")
     if low.endswith(".git"):
         low = low[:-4]
     target = repo.lower()
@@ -74,13 +74,31 @@ def default_upstream_remote(root=ROOT, repo=REPO) -> str:
     return "origin"
 
 
+def _ref_exists(root, ref: str) -> bool:
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}"],
+                          capture_output=True, text=True, check=False).returncode == 0
+
+
 def default_base_ref(root=ROOT, repo=REPO, branch: str = "main") -> str:
-    """Default git base ref (`<upstream-remote>/main`) for format and preflight."""
-    return f"{default_upstream_remote(root, repo)}/{branch}"
+    """Default git base ref (`<upstream-remote>/main`) for format and preflight.
+
+    Nothing here fetches (the pre-push hook runs offline), so a freshly added
+    `upstream` remote may have no `upstream/main` yet. Then fall back to
+    `origin/main`, if that exists, and say how to check against the current
+    base, instead of failing every push on a ref that is not there.
+    """
+    remote = default_upstream_remote(root, repo)
+    ref = f"{remote}/{branch}"
+    if remote != "origin" and not _ref_exists(root, ref) and _ref_exists(root, f"origin/{branch}"):
+        print(f"note: {ref} has not been fetched yet, so this checks against origin/{branch}, which may be "
+              f"stale. Run `git fetch {remote} {branch}` (make preflight does it for you) to check against "
+              f"the challenge's current {branch}.", file=sys.stderr)
+        return f"origin/{branch}"
+    return ref
 
 
 LOCAL_NOTE = ("local checkout only: entries are checked structurally (caps, envelope) but their error "
-              "is not re-simulated; the board built from origin/main is authoritative")
+              "is not re-simulated; the published board is authoritative")
 
 
 def _tracked_submission_ids(root):

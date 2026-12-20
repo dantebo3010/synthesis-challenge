@@ -100,7 +100,7 @@ git commit -m "Submit <id>"
 make preflight AUTHOR=<your-github-login>
 ```
 
-If you cloned from a fork (`origin` points to your fork), add this repository as `upstream` once so `make preflight`, `cli/synth.py format`, and the pre-push hook automatically fetch and diff against `upstream/main` instead of a stale fork `main`:
+If you cloned from a fork (`origin` points to your fork), add this repository as `upstream` once. `make preflight`, `cli/synth.py format` and the pre-push hook then diff against `upstream/main` instead of a stale fork `main`. Only `make preflight` fetches it; the pre-push hook runs offline and, until `upstream/main` has been fetched, falls back to `origin/main` with a note:
 
 ```sh
 git remote add upstream https://github.com/unitaryfoundation/synthesis-challenge.git
