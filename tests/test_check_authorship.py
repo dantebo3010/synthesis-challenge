@@ -292,9 +292,18 @@ def test_note_rename_away_from_another_entry_is_refused(repo, capsys):
     assert "notes/alice-h2.md" in out and "not @bob" in out
 
 
-@pytest.mark.parametrize("rel", ["notes/README.md", "notes/a/b.md", "notes/X.md", "notes/alice-h2.txt"])
+@pytest.mark.parametrize("rel", ["notes/a/b.md", "notes/X.md", "notes/alice-h2.txt"])
 def test_other_paths_under_notes_are_refused(repo, capsys, rel):
     write_file(repo, rel, "x\n")
     assert run(repo, "alice") == 1
     out = capsys.readouterr().out
     assert rel in out and "notes/ holds only notes/<id>.md" in out
+
+
+@pytest.mark.parametrize("rel", ["notes/README.md", "notes/TEMPLATE.md", "fieldnotes/README.md", "fieldnotes/TEMPLATE.md"])
+def test_index_docs_require_maintainer(repo, capsys, rel):
+    write_file(repo, rel, "x\n")
+    assert run(repo, "alice", "--maintainers", MAINTAINERS) == 1
+    assert "maintainers" in capsys.readouterr().out
+    assert check_authorship.main(["--author", "mathysrennela", "--maintainers", MAINTAINERS, "--root", repo, "--base", "main"]) == 0
+
