@@ -74,6 +74,26 @@ def test_diagnosis_find_pr_falls_back_to_open_pulls_for_forks(monkeypatch):
     assert P.find_pr("o/r", "cafebabe", []) == 51
 
 
+def test_diagnosis_find_pr_uses_the_fork_branch_first(monkeypatch):
+    import json
+
+    calls = []
+
+    def fake_gh(*args, input_text=None):
+        calls.append(args)
+        if "head=alice%3Afix%2Fx" in args[1]:
+            return json.dumps([{"number": 7, "head": {"sha": "old"}}, {"number": 8, "head": {"sha": "abc"}}])
+        return "" if args[1] == "--paginate" else "[]"
+
+    monkeypatch.setattr(P, "gh", fake_gh)
+    # Exact match on owner:branch, and only at the commit that ran.
+    assert P.find_pr("o/r", "abc", [], "alice", "fix/x") == 8
+    assert len(calls) == 1
+    # The branch has moved on: fall through to the other lookups (which find nothing here).
+    calls.clear()
+    assert P.find_pr("o/r", "gone", [], "alice", "fix/x") is None
+    assert len(calls) == 3
+
 
 def test_tree_sweep_finds_strays_symlinks_and_duplicates(tmp_path):
     s = tmp_path / "submissions"

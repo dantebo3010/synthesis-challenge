@@ -9,7 +9,8 @@ neutralised. One comment per pull request, marked with MARKER, is edited in
 place on every run; a later successful run marks it resolved.
 
 Environment (from the workflow, never interpolated into a shell command):
-GH_TOKEN, REPO, HEAD_SHA, RUN_ID, CONCLUSION, PULL_REQUESTS_JSON.
+GH_TOKEN, REPO, HEAD_SHA, HEAD_OWNER, HEAD_BRANCH, RUN_ID, CONCLUSION,
+PULL_REQUESTS_JSON.
 """
 
 import json
@@ -17,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 MARKER = "<!-- synthesis-pr-diagnosis -->"
 MAX_LINES = 60
@@ -84,16 +86,26 @@ def existing_comment(repo, pr):
     return None
 
 
-def find_pr(repo: str, head: str, prs: list):
+def find_pr(repo: str, head: str, prs: list, head_owner: str = "", head_branch: str = ""):
     """Resolve the PR number for a workflow_run, including cross-repository fork PRs.
 
     A fork's workflow_run event carries an empty `pull_requests` array, and
     GitHub's `/commits/{head}/pulls` endpoint returns `[]` (or 422) for fork
-    commits not indexed in the base repository. Fall back to matching `head.sha`
-    across open pull requests.
+    commits not indexed in the base repository. So look the PR up by
+    the fork's owner and branch (checking its head is still this commit), then
+    by commit, and last by matching `head.sha` across open pull requests.
     """
     if prs:
         return prs[0]["number"]
+    if head_owner and head_branch:
+        # Exact: the open PR from this fork branch, still at the commit that ran.
+        q = urllib.parse.quote(f"{head_owner}:{head_branch}", safe="")
+        try:
+            for item in json.loads(gh("api", f"repos/{repo}/pulls?state=open&head={q}")):
+                if item.get("head", {}).get("sha") == head:
+                    return item["number"]
+        except subprocess.CalledProcessError:
+            pass
     try:
         found = json.loads(gh("api", f"repos/{repo}/commits/{head}/pulls"))
         if found:
@@ -120,7 +132,7 @@ def main():
     repo, head = os.environ["REPO"], os.environ["HEAD_SHA"]
     run_id, conclusion = os.environ["RUN_ID"], os.environ["CONCLUSION"]
     prs = json.loads(os.environ.get("PULL_REQUESTS_JSON") or "[]")
-    pr = find_pr(repo, head, prs)
+    pr = find_pr(repo, head, prs, os.environ.get("HEAD_OWNER", ""), os.environ.get("HEAD_BRANCH", ""))
     if pr is None:
         print("no pull request for this run; nothing to do")
         return 0
