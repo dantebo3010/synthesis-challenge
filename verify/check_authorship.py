@@ -246,33 +246,46 @@ def parse_args(argv):
 
 
 NOTE_RE = re.compile(r"notes/([a-z0-9][a-z0-9-]{0,127})\.md")
+INDEX_DOCS = frozenset({
+    "notes/README.md",
+    "notes/TEMPLATE.md",
+    "fieldnotes/README.md",
+    "fieldnotes/TEMPLATE.md",
+})
 
 
 def touched_notes(base, root=ROOT):
-    """(notes, bad) for every path under notes/ the PR changes, or None on git error.
+    """(notes, index_docs, bad) for changed paths under notes/ and fieldnotes/ index files, or None on git error.
 
     `notes` is the sorted (path, <id>) pairs of notes/<id>.md files the PR
     adds, modifies, deletes or retypes. No diff filter and --no-renames, so a
     rename is the deletion of one note plus the addition of another and both
-    are bound. `bad` is every other changed path under notes/ (an index file,
-    a subdirectory, an id the submissions could not use): refused, not skipped.
+    are bound. `index_docs` is any touched README.md/TEMPLATE.md under notes/
+    or fieldnotes/ (allowed only for maintainers). `bad` is every other changed
+    path under notes/ (a subdirectory, an id the submissions could not use):
+    refused, not skipped.
     """
     try:
-        out = _git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD", "--", "notes")
+        out = _git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD", "--", "notes", "fieldnotes")
     except subprocess.CalledProcessError as e:
         print(f"(could not diff notes/ vs {base}: {(e.stderr or str(e)).strip()})")
         return None
     except Exception as e:
         print(f"(could not diff notes/ vs {base}: {e})")
         return None
-    found, bad = [], []
+    found, index_docs, bad = [], [], []
     for rel in (p for p in out.split("\0") if p):
+        if rel in INDEX_DOCS:
+            index_docs.append(rel)
+            continue
+        if rel.startswith("fieldnotes/"):
+            continue
         m = NOTE_RE.fullmatch(rel)
         if m:
             found.append((rel, m.group(1)))
         else:
             bad.append(rel)
-    return sorted(found), sorted(bad)
+    return sorted(found), sorted(index_docs), sorted(bad)
 
 
 def main(argv):
@@ -282,7 +295,7 @@ def main(argv):
         return e.code if isinstance(e.code, int) else 2
     author, root = args.author, args.root
 
-    note_checks, bad_notes = [], []
+    note_checks, index_docs, bad_notes = [], [], []
     if args.paths:
         dirs = [os.path.dirname(p) if os.path.basename(p) == ENVELOPE_FILE else p for p in args.paths]
     else:
@@ -299,10 +312,10 @@ def main(argv):
         if touched is None:
             print("failing closed: note authorship cannot be checked without the diff")
             return 1
-        notes, bad_notes = touched
+        notes, index_docs, bad_notes = touched
         added_ids = {os.path.basename(d) for d in dirs}
         note_checks = [(rel, sid) for rel, sid in notes if sid not in added_ids]
-    if not dirs and not note_checks and not bad_notes:
+    if not dirs and not note_checks and not index_docs and not bad_notes:
         print("no added submissions to check")
         return 0
 
@@ -313,6 +326,12 @@ def main(argv):
             print(f"ok    {d}: {ok}")
         else:
             violations.append((d, why))
+
+    for rel in index_docs:
+        if author in args.maintainers:
+            print(f"ok    {rel}: PR author @{author} is a maintainer")
+        else:
+            violations.append((rel, "index/template files under notes/ and fieldnotes/ may only be changed by maintainers"))
 
     for rel in bad_notes:
         violations.append((rel, "notes/ holds only notes/<id>.md write-ups, <id> a submission id "
