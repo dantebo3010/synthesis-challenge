@@ -133,6 +133,6 @@ The rules are on the board's Rules page and in the [README](README.md#what-count
 
 **T-depth** is counted on the raw circuit in submitted gate order (no commutation or simplification): each qubit carries a counter starting at 0, `T` and `Tdg` increment it by 1, single-qubit Cliffords leave it unchanged, and every `CNOT`/`CZ` sets both qubits' counters to their maximum. T-depth is the largest final counter.
 
-Entries are judged in merge order, against the baselines and the significant records merged before them.
+Entries are judged in merge order alone, against the baselines and the significant records merged before them. If two pull requests on the same task are open together, the one merged first counts: if it is a significant record, the other is measured against it too, however early its circuit was written.
 
 While the suite is a draft, results are labelled draft and can change.

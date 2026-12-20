@@ -567,50 +567,36 @@ def test_ancilla_entries_can_be_significant_on_an_ancilla_free_board():
 
 
 def test_a_significant_record_must_be_board_advancing():
-    base = [entry("b", 1000, 1000, 0)]
-    merged = [dict(entry("a", 900, 900, 0), merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z"),
-              dict(entry("c", 940, 940, 0), merged_at="2026-12-19T11:00:00Z", circuit_changed_at="2026-12-19T09:30:00Z")]
-    levels, _ = frontier.replay(base, merged, BAR)
-    # c clears the bar against the frontier it was written against, but a beats it on every axis.
-    assert levels["a"]["level"] == "significant_record"
+    # q is far better on T-count but far worse on T-depth; p needs an ancilla.
+    base = [entry("q", 500, 2000, 0), entry("p", 1000, 1000, 1)]
+    # r uses no ancilla, so p is no witness for it and it is a sub-bar record.
+    r = entry("r", 950, 950, 0)
+    # c clears the bar against p, but r, which merged first, weakly dominates it.
+    c = entry("c", 950, 950, 1)
+    levels, _ = frontier.replay(base, [r, c], BAR)
+    assert levels["r"]["level"] == "record" and levels["r"]["board_advancing"]
     assert levels["c"]["level"] == "valid" and not levels["c"]["board_advancing"]
     assert "did not advance" in levels["c"]["reason"]
 
 
-def test_concurrent_prs_are_judged_against_the_same_frontier():
+def test_concurrent_prs_are_judged_in_merge_order():
     base = [entry("b", 1000, 1000, 0)]
-
-    def pr(sid, t, d, changed, merged):
-        return dict(entry(sid, t, d, 0), circuit_changed_at=changed, merged_at=merged)
-
-    # Both circuits were final before either merged, and neither beats the other.
+    vec = {"p1": (940, 1000), "p2": (1000, 940)}
+    # Neither beats the other, and each clears the bar against b alone. The one
+    # merged first is a significant record and raises the bar for the other.
     for first, second in (("p1", "p2"), ("p2", "p1")):
-        vec = {"p1": (940, 1000), "p2": (1000, 940)}
-        changed = {"p1": "2026-12-19T09:00:00Z", "p2": "2026-12-19T09:10:00Z"}
-        order = [pr(first, *vec[first], changed[first], "2026-12-19T10:00:00Z"),
-                 pr(second, *vec[second], changed[second], "2026-12-19T11:00:00Z")]
-        levels, _ = frontier.replay(base, order, BAR)
-        assert levels["p1"]["level"] == levels["p2"]["level"] == "significant_record", (first, second)
-    # Without times, the second to merge would have met the first: merge order would decide.
-    levels, _ = frontier.replay(base, [entry("p1", 940, 1000, 0), entry("p2", 1000, 940, 0)], BAR)
-    assert levels["p2"]["level"] == "record"
-    # A circuit changed after p1 merged is judged against p1.
-    p1 = pr("p1", 940, 1000, "2026-12-19T09:00:00Z", "2026-12-19T10:00:00Z")
-    levels, _ = frontier.replay(base, [p1, pr("p3", 960, 900, "2026-12-19T10:30:00Z", "2026-12-19T12:00:00Z")], BAR)
-    assert levels["p3"]["level"] == "significant_record" and levels["p3"]["significance_witness"] == "p1"
-    levels, _ = frontier.replay(base, [p1, pr("p4", 1000, 960, "2026-12-19T10:30:00Z", "2026-12-19T12:00:00Z")], BAR)
-    assert levels["p4"]["level"] == "record"  # 4% better than b on T-depth, and p1 now sets the bar
+        levels, _ = frontier.replay(base, [entry(first, *vec[first], 0), entry(second, *vec[second], 0)], BAR)
+        assert levels[first]["level"] == "significant_record", (first, second)
+        assert levels[second]["level"] == "record" and levels[second]["board_advancing"], (first, second)
 
 
-def test_replay_refuses_inconsistent_times():
+def test_replay_ignores_timestamps():
+    # Timed replay was removed: times on a receipt change nothing.
     base = [entry("b", 1000, 1000, 0)]
-    a = dict(entry("a", 900, 900, 0), merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z")
-    with pytest.raises(ValueError):
-        frontier.replay(base, [a, entry("c", 800, 800, 0)], BAR)          # times on some entries only
-    with pytest.raises(ValueError):
-        frontier.replay(base, [dict(a, circuit_changed_at="2026-12-19T11:00:00Z")], BAR)  # changed after merge
-    with pytest.raises(ValueError):
-        frontier.replay(base, [dict(a, merged_at="2026-12-19 10:00")], BAR)               # not ISO 8601 UTC
+    plain = [entry("p1", 940, 1000, 0), entry("p2", 1000, 940, 0)]
+    timed = [dict(e, merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z") for e in plain]
+    (lt, ft), (lp, fp) = frontier.replay(base, timed, BAR), frontier.replay(base, plain, BAR)
+    assert lt == lp and [e["submission_id"] for e in ft] == [e["submission_id"] for e in fp]
 
 
 def test_bar_on_tiny_t_counts_uses_exact_arithmetic():
