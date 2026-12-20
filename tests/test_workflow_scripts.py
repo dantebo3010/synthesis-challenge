@@ -42,57 +42,65 @@ def test_diagnosis_captures_verifier_fail_and_check_reasons():
     assert "unrelated indented noise" not in joined
 
 
-def test_diagnosis_find_pr_falls_back_to_open_pulls_for_forks(monkeypatch):
+def test_diagnosis_find_pr_same_repo_run_uses_the_event():
+    def no_gh(*args, input_text=None):
+        raise AssertionError("no API call expected")
+
+    P.gh, saved = no_gh, P.gh
+    try:
+        assert P.find_pr("o/r", "abc", [{"number": 12}], "alice", "fix/x") == 12
+    finally:
+        P.gh = saved
+
+
+def test_diagnosis_find_pr_fork_run_matches_its_exact_branch_and_head(monkeypatch):
     import json
+
+    calls = []
+    # Two open PRs share head "abc": #61 from mallory (opened later, so listed first by
+    # GitHub) and #50 from alice. Only the branch the run came from may be chosen.
+    by_head = {
+        "alice%3Afix%2Fx": [{"number": 50, "head": {"sha": "abc"}}],
+        "mallory%3Acopy": [{"number": 61, "head": {"sha": "abc"}}],
+        "alice%3Amoved": [{"number": 70, "head": {"sha": "newer"}}],
+    }
+
+    def fake_gh(*args, input_text=None):
+        calls.append(args)
+        assert args[0] == "api" and "/pulls?state=open&head=" in args[1], args
+        return json.dumps(by_head.get(args[1].split("head=")[1], []))
+
+    monkeypatch.setattr(P, "gh", fake_gh)
+    assert P.find_pr("o/r", "abc", [], "alice", "fix/x") == 50
+    assert P.find_pr("o/r", "abc", [], "mallory", "copy") == 61
+    # The branch has moved on since the run: its PR is no longer at the commit that ran.
+    assert P.find_pr("o/r", "abc", [], "alice", "moved") is None
+    # No open PR from that branch (closed, or never opened).
+    assert P.find_pr("o/r", "abc", [], "alice", "gone") is None
+    # Exactly one query per lookup, and never by commit alone.
+    assert len(calls) == 4 and not any("/commits/" in c[1] for c in calls)
+
+
+def test_diagnosis_find_pr_without_head_or_on_bad_answers_is_none(monkeypatch):
     import subprocess
 
-    assert P.find_pr("o/r", "abc", [{"number": 12}]) == 12
+    def boom(*args, input_text=None):
+        raise AssertionError("no API call expected")
 
-    calls = []
+    monkeypatch.setattr(P, "gh", boom)
+    assert P.find_pr("o/r", "abc", [], "", "fix/x") is None
+    assert P.find_pr("o/r", "abc", [], "alice", "") is None
 
-    def fake_gh(*args, input_text=None):
-        calls.append(args)
-        if args[1].endswith("/commits/deadbeef/pulls"):
-            return "[]"
-        if "pulls?state=open" in args[2]:
-            return "\n".join([
-                json.dumps({"number": 49, "sha": "0000"}),
-                json.dumps({"number": 50, "sha": "deadbeef"}),
-            ]) + "\n"
-        raise AssertionError(f"unexpected gh call: {args}")
+    for answer in ("not json", '{"message": "Not Found"}', '[1, "x", {"head": null}]',
+                   '[{"number": "50", "head": {"sha": "abc"}}]'):
+        monkeypatch.setattr(P, "gh", lambda *a, input_text=None, answer=answer: answer)
+        assert P.find_pr("o/r", "abc", [], "alice", "fix/x") is None, answer
 
-    monkeypatch.setattr(P, "gh", fake_gh)
-    assert P.find_pr("o/r", "deadbeef", []) == 50
-    assert len(calls) == 2
+    def http_error(*args, input_text=None):
+        raise subprocess.CalledProcessError(1, "gh")
 
-    def fake_gh_422(*args, input_text=None):
-        if "/commits/" in args[1]:
-            raise subprocess.CalledProcessError(1, "gh")
-        return json.dumps({"number": 51, "sha": "cafebabe"}) + "\n"
-
-    monkeypatch.setattr(P, "gh", fake_gh_422)
-    assert P.find_pr("o/r", "cafebabe", []) == 51
-
-
-def test_diagnosis_find_pr_uses_the_fork_branch_first(monkeypatch):
-    import json
-
-    calls = []
-
-    def fake_gh(*args, input_text=None):
-        calls.append(args)
-        if "head=alice%3Afix%2Fx" in args[1]:
-            return json.dumps([{"number": 7, "head": {"sha": "old"}}, {"number": 8, "head": {"sha": "abc"}}])
-        return "" if args[1] == "--paginate" else "[]"
-
-    monkeypatch.setattr(P, "gh", fake_gh)
-    # Exact match on owner:branch, and only at the commit that ran.
-    assert P.find_pr("o/r", "abc", [], "alice", "fix/x") == 8
-    assert len(calls) == 1
-    # The branch has moved on: fall through to the other lookups (which find nothing here).
-    calls.clear()
-    assert P.find_pr("o/r", "gone", [], "alice", "fix/x") is None
-    assert len(calls) == 3
+    monkeypatch.setattr(P, "gh", http_error)
+    assert P.find_pr("o/r", "abc", [], "alice", "fix/x") is None
 
 
 def test_tree_sweep_finds_strays_symlinks_and_duplicates(tmp_path):

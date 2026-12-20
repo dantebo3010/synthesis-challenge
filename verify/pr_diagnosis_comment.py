@@ -87,43 +87,32 @@ def existing_comment(repo, pr):
 
 
 def find_pr(repo: str, head: str, prs: list, head_owner: str = "", head_branch: str = ""):
-    """Resolve the PR number for a workflow_run, including cross-repository fork PRs.
+    """The number of the open PR this workflow_run belongs to, or None.
 
-    A fork's workflow_run event carries an empty `pull_requests` array, and
-    GitHub's `/commits/{head}/pulls` endpoint returns `[]` (or 422) for fork
-    commits not indexed in the base repository. So look the PR up by
-    the fork's owner and branch (checking its head is still this commit), then
-    by commit, and last by matching `head.sha` across open pull requests.
+    A same-repository run names its PR in the event's `pull_requests`. A fork's
+    run carries an empty array, so it is looked up by the exact branch it came
+    from: the open PR whose head is `<head_owner>:<head_branch>`, accepted only
+    if that head is still the commit that ran. There is deliberately no lookup
+    by commit alone (`/commits/{sha}/pulls`, or scanning open PRs for the SHA):
+    anyone can push an existing commit to a fork and open a PR from it, and a
+    SHA match would then move another PR's diagnosis comment. Any API error or
+    unexpected answer means no PR, so no comment, rather than a wrong one.
     """
     if prs:
         return prs[0]["number"]
-    if head_owner and head_branch:
-        # Exact: the open PR from this fork branch, still at the commit that ran.
-        q = urllib.parse.quote(f"{head_owner}:{head_branch}", safe="")
-        try:
-            for item in json.loads(gh("api", f"repos/{repo}/pulls?state=open&head={q}")):
-                if item.get("head", {}).get("sha") == head:
-                    return item["number"]
-        except subprocess.CalledProcessError:
-            pass
+    if not (head_owner and head_branch):
+        return None
+    q = urllib.parse.quote(f"{head_owner}:{head_branch}", safe="")
     try:
-        found = json.loads(gh("api", f"repos/{repo}/commits/{head}/pulls"))
-        if found:
-            return found[0]["number"]
-    except subprocess.CalledProcessError:
-        pass
-    raw = gh(
-        "api",
-        "--paginate",
-        f"repos/{repo}/pulls?state=open&per_page=100",
-        "--jq",
-        ".[] | {number: .number, sha: .head.sha}",
-    )
-    for line in raw.splitlines():
-        if not line.strip():
-            continue
-        item = json.loads(line)
-        if item.get("sha") == head:
+        found = json.loads(gh("api", f"repos/{repo}/pulls?state=open&head={q}"))
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
+        print(f"could not look up the pull request for {head_owner}:{head_branch}: {e}")
+        return None
+    if not isinstance(found, list):
+        return None
+    for item in found:
+        if isinstance(item, dict) and (item.get("head") or {}).get("sha") == head \
+                and isinstance(item.get("number"), int):
             return item["number"]
     return None
 
