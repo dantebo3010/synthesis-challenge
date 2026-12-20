@@ -84,14 +84,43 @@ def existing_comment(repo, pr):
     return None
 
 
+def find_pr(repo: str, head: str, prs: list):
+    """Resolve the PR number for a workflow_run, including cross-repository fork PRs.
+
+    A fork's workflow_run event carries an empty `pull_requests` array, and
+    GitHub's `/commits/{head}/pulls` endpoint returns `[]` (or 422) for fork
+    commits not indexed in the base repository. Fall back to matching `head.sha`
+    across open pull requests.
+    """
+    if prs:
+        return prs[0]["number"]
+    try:
+        found = json.loads(gh("api", f"repos/{repo}/commits/{head}/pulls"))
+        if found:
+            return found[0]["number"]
+    except subprocess.CalledProcessError:
+        pass
+    raw = gh(
+        "api",
+        "--paginate",
+        f"repos/{repo}/pulls?state=open&per_page=100",
+        "--jq",
+        ".[] | {number: .number, sha: .head.sha}",
+    )
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        item = json.loads(line)
+        if item.get("sha") == head:
+            return item["number"]
+    return None
+
+
 def main():
     repo, head = os.environ["REPO"], os.environ["HEAD_SHA"]
     run_id, conclusion = os.environ["RUN_ID"], os.environ["CONCLUSION"]
     prs = json.loads(os.environ.get("PULL_REQUESTS_JSON") or "[]")
-    pr = prs[0]["number"] if prs else None
-    if pr is None:  # a fork's run carries no pull request: find it by head SHA
-        found = json.loads(gh("api", f"repos/{repo}/commits/{head}/pulls"))
-        pr = found[0]["number"] if found else None
+    pr = find_pr(repo, head, prs)
     if pr is None:
         print("no pull request for this run; nothing to do")
         return 0

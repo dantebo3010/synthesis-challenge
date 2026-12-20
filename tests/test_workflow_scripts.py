@@ -42,6 +42,39 @@ def test_diagnosis_captures_verifier_fail_and_check_reasons():
     assert "unrelated indented noise" not in joined
 
 
+def test_diagnosis_find_pr_falls_back_to_open_pulls_for_forks(monkeypatch):
+    import json
+    import subprocess
+
+    assert P.find_pr("o/r", "abc", [{"number": 12}]) == 12
+
+    calls = []
+
+    def fake_gh(*args, input_text=None):
+        calls.append(args)
+        if args[1].endswith("/commits/deadbeef/pulls"):
+            return "[]"
+        if "pulls?state=open" in args[2]:
+            return "\n".join([
+                json.dumps({"number": 49, "sha": "0000"}),
+                json.dumps({"number": 50, "sha": "deadbeef"}),
+            ]) + "\n"
+        raise AssertionError(f"unexpected gh call: {args}")
+
+    monkeypatch.setattr(P, "gh", fake_gh)
+    assert P.find_pr("o/r", "deadbeef", []) == 50
+    assert len(calls) == 2
+
+    def fake_gh_422(*args, input_text=None):
+        if "/commits/" in args[1]:
+            raise subprocess.CalledProcessError(1, "gh")
+        return json.dumps({"number": 51, "sha": "cafebabe"}) + "\n"
+
+    monkeypatch.setattr(P, "gh", fake_gh_422)
+    assert P.find_pr("o/r", "cafebabe", []) == 51
+
+
+
 def test_tree_sweep_finds_strays_symlinks_and_duplicates(tmp_path):
     s = tmp_path / "submissions"
     (s / "good").mkdir(parents=True)

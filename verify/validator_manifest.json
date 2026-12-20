@@ -34,7 +34,7 @@
     "verify/frontier.py": "77b0c7a467c70ad750dd2cd4b371e494915979248b648eb7d041cbf5b1255f27",
     "verify/frontmatter.py": "cf3be437bdbbfa02aaad545e0ae24888d9f24a82d2a930250f323c31baee8a9e",
     "verify/hamiltonian.py": "7d3ec532cd97822ceb8968002edb61a74b84c23c39a6cbbe51548384a8654525",
-    "verify/pr_diagnosis_comment.py": "1f74c318cc92cf30d8dbcf8fa6e38b686e1d9dbeabb8358bb0aaf1ec695f2767",
+    "verify/pr_diagnosis_comment.py": "5de0b4bc2f7372daec93c10ce1c528ab2516aade9a96be8143f7891e7106eba4",
     "verify/run_pr_checks.py": "b3c23d7cbd5b4c23c070d3aa0dd91fc98fa2d3494da4826cba188f1e16f5d8d8",
     "verify/verify.py": "5fbceaa3402f26172cb90a5dcbf7b90814e15de8050e9e4e13455c1af01ffc27",
     "verify/verify_changed.py": "ad0aa14f2992ad36c196c8e480579e88cff48418fba485fbd545a560bba659a5",
