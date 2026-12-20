@@ -1,6 +1,6 @@
 # Method summary
 
-Copy this file to `notes/<id>.md` (matching `submissions/<id>/`) and replace the placeholder sections below before opening your pull request.
+<!-- Copy this file to notes/<id>.md (matching submissions/<id>/), replace every section below, and delete this comment before opening your pull request. The prose check refuses a note that still contains it. -->
 
 ## Approach
 
