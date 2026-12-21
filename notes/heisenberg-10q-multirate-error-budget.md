@@ -15,11 +15,11 @@ The circuit is a symmetric second-order product formula for the 10-qubit Heisenb
 - **Task:** `lattice-evolution.heisenberg-10q-uncontrolled-t0.11-eps1e-3`
 - **Classes:** threshold 0.2 of max|c|. No terms dropped.
 - **Steps:** 6 for the 36 larger terms, 1 for the field term.
-- **Rotation precision:** 1.14e-5 per rotation, the same for every rotation.
-- **Source code:** the search script is not published. The gadget compilation and synthesis are those of `baselines/baselines.py`.
+- **Rotation precision:** 1.1382823452540493e-5 per rotation, the same for every rotation. This is not what separates the entry from the baseline: every precision from 1.105e-5 to 1.165e-5, the baseline's own tuned value included, gives the same circuit.
+- **Source code:** the search script is not published, but the circuit rebuilds from this description with `baselines/baselines.py`: the grouped 6-step circuit over the 36 terms with |c| >= 0.2 max|c|, with one `ZIIIIIIIII` gadget of angle c t before it and one after it, passed through `peephole_circuit`.
 
 ## Results and tradeoffs
 
 T-count 16,682, T-depth 3,510, no ancillas, verified error 9.41e-4. Against `submissions/baseline-heisenberg-10q-commuting-groups/` (17,202 and 3,414), that is 3.0% fewer T gates for 2.8% more T-depth: a record (a new tradeoff point on the frontier), not a significant record.
 
-Taking the small field term out of the Trotter steps removes most of its rotations, and the Trotter error this adds is small, because the field is weak. The gain is limited because only one term is small. A larger gain on this task would need a better ordering of the coupling terms within each step.
+The whole gain is the placement of the field term. The baseline applies it inside each of the 6 steps, 12 rotations in all; here it is applied twice, at the edges, so the entry uses 311 rotations against 321. The other rotations, and the commuting groups apart from the field term, are unchanged, which accounts for the 520 T gates saved. The Trotter error this adds is small, because the field is weak. The gain is limited because only one term is small. A larger gain on this task would need a better ordering of the coupling terms within each step.
