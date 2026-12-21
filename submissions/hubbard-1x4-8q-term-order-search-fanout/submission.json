@@ -1,0 +1,34 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3@0.1.0"
+ ],
+ "submission_id": "hubbard-1x4-8q-term-order-search-fanout",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "second-order Trotter, 6 steps, controlled on qubit 0 with the control fanned out onto 3 ancillas, with a term order found by simulated annealing against the exact Trotter error: each step is 5 hopping terms, the 4 on-site interactions, then the other 7 hopping terms, mirrored; gridsynth rotations",
+  "tags": [
+   "term-ordering",
+   "commuting-groups",
+   "error-budget-allocation",
+   "control-fanout"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "34e62b08fab41c423f4bf374dc4f9caf43e597394573b45ec2d1e32665242dd2"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Claude Opus 5.5",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "instance_specific"
+}
