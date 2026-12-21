@@ -11,7 +11,7 @@
   "@MathysRennela"
  ],
  "method": {
-  "name": "multirate second-order Trotter, 4 steps, the 20 smallest terms applied once at the centre; rate classes, nesting, step count and rotation precision searched against the exact error; gridsynth rotations",
+  "name": "multirate second-order Trotter, 4 steps: the 164 full-rate terms split by size before forming commuting groups, 100 large terms at the edges of each step and 64 medium terms at its centre; the 20 smallest terms applied once at the centre; structure and rotation precision searched against the exact error; gridsynth rotations",
   "tags": [
    "multirate",
    "error-budget-allocation",
