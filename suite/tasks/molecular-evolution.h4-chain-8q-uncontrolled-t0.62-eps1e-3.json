@@ -1,10 +1,10 @@
 {
  "id": "molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3",
- "suite_version": "0.1.0-draft",
+ "suite_version": "0.1.0",
  "track": "molecular-evolution",
  "role": "scored",
  "description": "Linear H4 chain (spacing 1.0 A), STO-3G, all 4 orbitals active, Jordan-Wigner, uncontrolled e^{-iHt}.",
- "scenario": "Draft. One block of a Trotterized ground-state energy estimate (phase estimation, or a Krylov or filter method) for the linear H4 chain at 1.0 A, a moderately correlated test system (FCI - HF about 68 mHa). With t = pi / (lambda_max - lambda_min), epsilon / t is about 1.6 mHa, chemical accuracy.",
+ "scenario": "One block of a Trotterized ground-state energy estimate (phase estimation, or a Krylov or filter method) for the linear H4 chain at 1.0 A, a moderately correlated test system (FCI - HF about 68 mHa). With t = pi / (lambda_max - lambda_min), epsilon / t is about 1.6 mHa, chemical accuracy.",
  "model": "h4_chain_sto3g_jw",
  "hamiltonian_source": {
   "file": "hamiltonians/h4_chain_sto3g_jw.json",
@@ -16,7 +16,7 @@
  "target_qubits": 8,
  "max_ancillas": 4,
  "max_gates": 400000,
- "max_dense_ops": 8000,
+ "max_dense_ops": 6000,
  "t": 0.62,
  "epsilon": 0.001,
  "ground_state_energy": -2.1663874486,

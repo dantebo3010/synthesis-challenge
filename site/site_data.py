@@ -128,10 +128,11 @@ def _git_submission_history(root: pathlib.Path):
     ISO 8601 UTC Z string, clamped non-decreasing against clock skew.
 
     Only main's first-parent history counts, so a PR branch's own commit dates,
-    which a contributor controls, never order or time anything. For that reason
-    no `circuit_changed_at` is derived from git: the replay stays untimed until
-    a source the contributor cannot write exists. Renames are not followed, so a
-    moved directory counts from when it appeared under its name.
+    which a contributor controls, never order or time anything. `merged_at` is
+    recorded on each board entry but not rendered or exported yet, and it plays
+    no part in the levels, which are replayed in merge order alone (see
+    verify/frontier.py). Renames are not followed, so a moved directory counts
+    from when it appeared under its name.
 
     Outside a git checkout (a test tree) both are empty and ids sort by name;
     a git failure inside a checkout fails the build.
@@ -370,8 +371,7 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
             r["submission_id"] = e["id"]
             return r
 
-        # Untimed replay: merge order alone decides what each entry is measured
-        # against, since no contributor-proof circuit_changed_at exists yet.
+        # Merge order alone decides what each entry is measured against.
         levels, sig_frontier = frontier.replay([as_entry(e) for e in bases], [as_entry(e) for e in subs], bar)
         listed = [as_entry(e) for e in bases + subs if e["receipt"].get("passed")]
         on_frontier = {e["submission_id"] for e in frontier.pareto_frontier(listed)}
