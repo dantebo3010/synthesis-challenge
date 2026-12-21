@@ -1,4 +1,4 @@
-"""Calibrate each task's caps against the 30 s verification budget.
+"""Calibrate each task's caps against the 60 s verification budget.
 
 The verifier's cost has three parts, measured separately per task at its
 worst-case width (target qubits plus the full ancilla cap):
@@ -28,7 +28,7 @@ the runner image and its version, since `ubuntu-24.04` is a moving image.
 The script exits 1, after printing a `::error::` line for each, when a task's
 draft dense-op cap does not fit the budget with its draft gate cap.
 
-    python calibration/calibrate_caps.py [--budget 30] [--out caps.json]
+    python calibration/calibrate_caps.py [--budget 60] [--out caps.json]
 """
 
 import argparse
@@ -137,7 +137,7 @@ def is_pinned_runner(details):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--budget", type=float, default=30.0)
+    ap.add_argument("--budget", type=float, default=60.0)
     ap.add_argument("--monomial-sample", type=int, default=30000)
     ap.add_argument("--dense-sample", type=int, default=300)
     ap.add_argument("--out", help="write the measurements as JSON")

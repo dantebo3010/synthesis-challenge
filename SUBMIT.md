@@ -135,4 +135,4 @@ The rules are on the board's Rules page and in the [README](README.md#what-count
 
 Entries are judged in merge order alone, against the baselines and the significant records merged before them. If two pull requests on the same task are open together, the one merged first counts: if it is a significant record, the other is measured against it too, however early its circuit was written.
 
-While the suite is a draft, results are labelled draft and can change.
+The v0.1 suite is frozen at `0.1.0`, so a new submission names `0.1.0` in `challenge_version` and in the `@` suffix of each entry in `task_ids`. Entries merged before the freeze, which name `0.1.0-draft`, stay valid.

@@ -9,7 +9,7 @@ on:
       budget:
         description: "Worst-case verification budget in seconds"
         required: false
-        default: "30"
+        default: "60"
         type: string
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
       - run: uv sync --frozen --no-dev
       - name: calibrate task caps on pinned ubuntu-24.04 runner
         env:
-          BUDGET: ${{ inputs.budget || '30' }}
+          BUDGET: ${{ inputs.budget || '60' }}
         # The step fails (and prints a ::error:: line per task) when a draft
         # dense-op cap does not fit; the summary and the artifact are written
         # either way. pinned_runner in caps.json is read from the runner's
