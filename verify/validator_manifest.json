@@ -12,7 +12,7 @@
     ".github/workflows/calibrate-caps.yml": "026d375f5744797375f23f7f59d094a9f258986b015f5dd722eab08c5684c6d8",
     ".github/workflows/drift.yml": "a6294e73d4b42212744bf451abcba9fdd63f7ee8621cbd46d63aea9958fde3fb",
     ".github/workflows/hygiene.yml": "84e2f8e23dc964362fbd3389f6cea72e30f15ffe0c1dcd62174292aa67a815ba",
-    ".github/workflows/pr-checks.yml": "7787d28a32204e57897cdbeaf0cc22efbc975d4aceac7704832d279e086d1cde",
+    ".github/workflows/pr-checks.yml": "36bd0fbd2f7d50cea9e8ebece70f374ceb7d6c5b872ecb214a92d8f5f04c56fb",
     ".github/workflows/pr-diagnosis.yml": "83af039d936c79f08813aca0e186856215a0a7ac6e8252342679f4c48e705625",
     ".github/workflows/site.yml": "da595c5065be66ddaef011813dce5cd65525c848681d9bf9eb11fa839d7300ed",
     ".githooks/pre-commit": "afc6362c3f8e4537e380cc74d67765293db10a29786e83f756f4fa42d05d4dd9",
