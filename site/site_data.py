@@ -129,9 +129,10 @@ def _git_submission_history(root: pathlib.Path):
 
     Only main's first-parent history counts, so a PR branch's own commit dates,
     which a contributor controls, never order or time anything. `merged_at` is
-    shown on the board only; levels are replayed in merge order alone (see
-    verify/frontier.py). Renames are not followed, so a
-    moved directory counts from when it appeared under its name.
+    recorded on each board entry but not rendered or exported yet, and it plays
+    no part in the levels, which are replayed in merge order alone (see
+    verify/frontier.py). Renames are not followed, so a moved directory counts
+    from when it appeared under its name.
 
     Outside a git checkout (a test tree) both are empty and ids sort by name;
     a git failure inside a checkout fails the build.
