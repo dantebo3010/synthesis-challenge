@@ -99,12 +99,13 @@ def test_exports_are_consistent_with_the_board(built):
     assert "index.html" in sitemap and "fieldnotes.html" in sitemap and "404.html" not in sitemap
 
 
-def test_every_page_carries_the_draft_banner_until_freeze(built):
+def test_every_page_carries_the_draft_banner_until_freeze_and_none_after(built):
     out, board = built
-    if board["suite"].get("status") == "frozen":
-        pytest.skip("the suite is frozen")
-    for p in out.rglob("*.html"):
-        assert "class=draftbar" in p.read_text(), p
+    frozen = board["suite"].get("status") == "frozen"
+    pages = list(out.rglob("*.html"))
+    assert pages
+    for p in pages:
+        assert ("class=draftbar" in p.read_text()) != frozen, p
 
 
 def test_pages_stay_small(built):
