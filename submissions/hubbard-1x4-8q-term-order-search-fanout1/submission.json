@@ -22,7 +22,7 @@
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "ba6e08aa38051a0044d472e2629badd7b84e043ce2f1fe3e80ae0ae0949d42f6"
+  "sha256": "83bcc95a0718236e73f353fcc1247c7aba3befe924491d8cee5f655f03abd4f0"
  },
  "provenance": {
   "source_repository": "unpublished",
