@@ -1,10 +1,10 @@
 {
  "schema_version": "0.1.0",
  "challenge_id": "ft.block-synthesis",
- "challenge_version": "0.1.0-draft",
+ "challenge_version": "0.1.0",
  "track_id": "molecular-evolution",
  "task_ids": [
-  "molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3@0.1.0-draft"
+  "molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3@0.1.0"
  ],
  "submission_id": "h4-chain-8q-multirate-error-budget",
  "authors": [
