@@ -13,9 +13,10 @@
  "method": {
   "name": "second-order Trotter, 1 step, controlled on qubit 0: the 68 terms with |c| below 0.12 max|c| split at the outer edges, the 36 larger terms nested inside; rate classes, nesting, step count and rotation precision searched against the exact error; gridsynth rotations",
   "tags": [
-   "multirate",
    "error-budget-allocation",
-   "commuting-groups"
+   "commuting-groups",
+   "term-ordering",
+   "search"
   ]
  },
  "artifact": {
