@@ -1,0 +1,34 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3@0.1.0"
+ ],
+ "submission_id": "h4-chain-8q-multirate-error-budget",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "multirate second-order Trotter, 4 steps: the 164 full-rate terms split by size before forming commuting groups, 100 large terms at the edges of each step and 64 medium terms at its centre; the 20 smallest terms applied once at the centre; structure and rotation precision searched against the exact error; gridsynth rotations",
+  "tags": [
+   "multirate",
+   "error-budget-allocation",
+   "commuting-groups",
+   "search"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "9d2cae6b02559d3037188351286e0d3283b335c46370c4de217d9befebaecb2f"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Claude Opus 5.5",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "instance_specific"
+}
