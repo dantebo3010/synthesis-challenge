@@ -20,6 +20,6 @@ The circuit is a symmetric second-order product formula for the 10-qubit Heisenb
 
 ## Results and tradeoffs
 
-T-count 16,682, T-depth 3,510, no ancillas, verified error 9.42e-4. Against `submissions/baseline-heisenberg-10q-commuting-groups/` (17,202 and 3,414), that is 3.0% fewer T gates for 2.8% more T-depth: a new tradeoff point, not a record.
+T-count 16,682, T-depth 3,510, no ancillas, verified error 9.41e-4. Against `submissions/baseline-heisenberg-10q-commuting-groups/` (17,202 and 3,414), that is 3.0% fewer T gates for 2.8% more T-depth: a record (a new tradeoff point on the frontier), not a significant record.
 
 Taking the small field term out of the Trotter steps removes most of its rotations, and the Trotter error this adds is small, because the field is weak. The gain is limited because only one term is small. A larger gain on this task would need a better ordering of the coupling terms within each step.
