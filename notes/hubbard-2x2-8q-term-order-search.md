@@ -1,0 +1,24 @@
+# Term order found by annealing against the exact Trotter error
+
+## Approach
+
+The circuit is a symmetric second-order product formula for the 2x2 Hubbard evolution. Each rotation is a Pauli gadget with a balanced CNOT tree, synthesized by gridsynth (Ross-Selinger, via pygridsynth), as in `baselines/baselines.py`. The 8 conserved single-qubit Z terms are applied once, exactly, as the baselines do. What is searched is the order of the other 20 terms within a step.
+
+- **Cost model:** a step is an order of the terms forward, then reversed. Consecutive rotations that commute collapse into one layer, where two halves of the same term merge into one rotation. That happens at the centre of each step and across step boundaries. So the order sets both the Trotter error and the rotation count.
+- **Scoring:** each order was scored by the exact phase-invariant error of its product formula, from the dense 256-dimensional unitary, and by its predicted T-count at the best step count. The prediction adds Trotter and synthesis error in quadrature, with the synthesis error growing like the square root of the number of rotations. It reproduces both the term-ordered and commuting-groups baselines to within 1%.
+- **Search:** simulated annealing over orders, moving or swapping one term at a time, in 4 chains of 1,200 steps; 3 of the 4 chains reached the same predicted T-count. Chains started from the task's own order, from the greedy commuting groups, and from a random order.
+- **Tuning:** the 4 best orders were synthesized, and their rotation precision was tuned against the pinned verifier. A point counts only if it passes with the same 0.98 ε headroom the baselines use.
+
+## Key parameters and reproducibility
+
+- **Task:** `lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.26-eps1e-3`
+- **Order found:** each step applies 8 hopping terms, the 4 on-site ZZ interactions, then the other 8 hopping terms, mirrored back. Each of these 3 parts commutes internally, so a step is 5 layers of rotations, and the outer and centre layers merge across halves.
+- **Steps:** 6, with 152 rotations in all, plus the 8 conserved terms.
+- **Rotation precision:** 1.35e-5 per rotation, the same for every rotation.
+- **Source code:** the search script is not published. The gadget compilation and synthesis are those of `baselines/baselines.py`.
+
+## Results and tradeoffs
+
+T-count 8,144, T-depth 4,546, no ancillas, verified error 8.86e-4. Against `submissions/baseline-hubbard-2x2-8q-term-ordered/` (12,718 and 12,382), that is 36% fewer T gates and 63% less T-depth. Against `submissions/baseline-hubbard-2x2-8q-commuting-groups/` (13,728 and 8,060), it is 41% fewer T gates and 44% less T-depth.
+
+The search rediscovered a split by term type: hopping, interaction, hopping. `fieldnotes/2026-12-21-hubbard-rate-classes-by-magnitude.md` had pointed there, after splitting by coefficient size gave nothing. Both parts of the hopping split hold 8 terms, and each part commutes internally, so a step costs about 25 rotations, against 38 for the task's own order. The task allows 4 ancillas, which this circuit does not use. Parity ancillas could lower its T-depth further.
