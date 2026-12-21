@@ -1,0 +1,33 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "lih-8q-multirate-error-budget",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "second-order Trotter, 1 step, controlled on qubit 0: the 68 terms with |c| below 0.12 max|c| split at the outer edges, the 36 larger terms nested inside; rate classes, nesting, step count and rotation precision searched against the exact error; gridsynth rotations",
+  "tags": [
+   "multirate",
+   "error-budget-allocation",
+   "commuting-groups"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "f3ab32b94015ab9cf707c06955fa31d317d7383dafb349f50126c3b8eca6f43f"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Claude Opus 5.5",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "instance_specific"
+}
