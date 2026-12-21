@@ -48,6 +48,12 @@ A frozen task is never edited. Replacing one means retiring its id and adding a 
 
 Merge a pull request that changes the baselines with a merge commit, not a squash, so the commit named in each baseline's `provenance.source_revision` stays reachable from `main`.
 
+## Merging
+
+Pull requests into `main` merge through GitHub's merge queue. The queue builds each pull request on top of `main` and the pull requests ahead of it, then runs `.github/workflows/pr-checks.yml` again on that merge commit (the `merge_group` event), so nobody has to update a branch before merging. All eight repository checks and the verifier run again there, as on the pull request: the job reads the pull request number from the queue's branch name, and the author and the current description from the API. A check whose verdict depends on the tree, such as a note citing a path that a pull request ahead in the queue removed, is judged against what will actually land, and a description edited after queueing is checked too. Set the queue's merge method to merge commit. The board reads merge order from `main`'s first-parent history, and baseline pull requests need a merge commit (see above).
+
+If the queue drops a pull request, `pr-diagnosis.yml` posts no comment, because it handles only `pull_request` runs. The failing run is listed under the repository's Actions tab, filtered by the `merge_group` event, on a branch named `gh-readonly-queue/main/pr-<number>-<sha>`. The duplicate check is the one most likely to fail only there, when another pull request with the same circuit merged first.
+
 ## The board
 
 `site/build.py` builds the board into a directory (`make site`). It re-verifies every submission and replays each task's levels in merge order, read from `main`'s first-parent history. `.github/workflows/site.yml` builds it on every push to `main` and deploys it to GitHub Pages. The built site is never committed.
