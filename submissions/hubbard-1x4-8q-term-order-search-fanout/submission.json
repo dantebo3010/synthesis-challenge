@@ -11,7 +11,7 @@
   "@MathysRennela"
  ],
  "method": {
-  "name": "second-order Trotter, 6 steps, controlled on qubit 0 with the control fanned out onto 3 ancillas, with a term order found by simulated annealing against the exact Trotter error: each step is 5 hopping terms, the 4 on-site interactions, then the other 7 hopping terms, mirrored; gridsynth rotations",
+  "name": "second-order Trotter, 6 steps, controlled on qubit 0 with the control copied onto 2 ancillas and each controlled CNOT given the copy that keeps T-depth lowest, with a term order found by simulated annealing against the exact Trotter error: each step is 5 hopping terms, the 4 on-site interactions, then the other 7 hopping terms, mirrored; gridsynth rotations",
   "tags": [
    "term-ordering",
    "commuting-groups",
@@ -22,7 +22,7 @@
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "34e62b08fab41c423f4bf374dc4f9caf43e597394573b45ec2d1e32665242dd2"
+  "sha256": "c4581c7b89b9032c523383b185d96b945a69f00c1ccb772bbf57b2904cb8d9e8"
  },
  "provenance": {
   "source_repository": "unpublished",
