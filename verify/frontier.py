@@ -18,12 +18,13 @@ Every comparison is exact integer arithmetic on (t_count, t_depth, ancillas).
 
 The significance frontier is the Pareto frontier of the pinned baselines plus the
 accepted significant records. Intermediate records never join it, so a chain of
-sub-bar edits cannot ratchet the bar. An entry is judged against the significant
-records that merged before its circuit last changed in its PR, so of two PRs
-open together, the one merged first does not raise the bar for the other; the
-other must still be board-advancing when it merges. Without those times, `replay`
-falls back to judging each entry against every earlier significant record. A
-significant record label computed at PR time is provisional.
+sub-bar edits cannot ratchet the bar. Entries are judged in merge order alone:
+each is measured against the baselines and every significant record merged
+before it. Of two PRs open together, the one merged first can therefore raise
+the bar for the other. No contributor-proof record of when a PR's circuit last
+changed exists (a PR branch's commit dates are the contributor's to set), so
+merge order is the only fair clock. A significant record label computed at PR
+time is provisional.
 
 Board structure: within a task, the boards are nested cells
 `ancillas <= k`, one for each k from 0 to the task's ancilla cap. Each cell
@@ -33,7 +34,6 @@ A significant record records every axis on which it clears the bar
 (`advances_by`).
 """
 
-import re
 from fractions import Fraction
 
 OBJECTIVES = ("t_count", "t_depth", "ancillas")
@@ -168,42 +168,13 @@ def board_advancing(entry, listed):
     return not any(weakly_dominates(vector(e), v) for e in listed)
 
 
-TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-
-
-def _check_times(merged):
-    """Either every merged entry carries `merged_at` and `circuit_changed_at`, or none does.
-
-    Times are ISO 8601 UTC with a Z suffix, so they compare as strings. Merge
-    times must not decrease along `merged`, and a circuit cannot change after
-    its own merge.
-    """
-    keys = ("merged_at", "circuit_changed_at")
-    has = [all(k in e for k in keys) for e in merged]
-    if not any(has):
-        return False
-    if not all(has):
-        raise ValueError("either every merged entry has merged_at and circuit_changed_at, or none does")
-    for e in merged:
-        for k in keys:
-            if not (isinstance(e[k], str) and TIMESTAMP_RE.fullmatch(e[k])):
-                raise ValueError(f"{e['submission_id']}: {k} must be an ISO 8601 UTC time like 2026-12-19T14:05:00Z")
-        if e["circuit_changed_at"] > e["merged_at"]:
-            raise ValueError(f"{e['submission_id']}: its circuit changed after it merged")
-    if any(a["merged_at"] > b["merged_at"] for a, b in zip(merged, merged[1:])):
-        raise ValueError("merged entries must be in merge order")
-    return True
-
-
 def replay(baselines, merged, bar):
     """Judge merged submissions for one task in merge order.
 
     `baselines` are the pinned baseline receipts. `merged` are submission
-    receipts in merge order. If they carry `merged_at` and `circuit_changed_at`,
-    each entry's significance frontier is the baselines plus the significant
-    records that merged before its circuit last changed; otherwise, every
-    earlier significant record. Board-advancing is always judged against every
-    entry listed before it. Submission ids must be unique across both, since
+    receipts in merge order. Each entry's significance frontier is the
+    baselines plus every significant record merged before it, and
+    board-advancing is judged against every entry listed before it. Submission ids must be unique across both, since
     levels are keyed by them; a duplicate raises ValueError. Returns
     (levels, significance_frontier), where `levels` maps submission_id to
     {"level", "board_advancing", "significance_witness", "reason", "advances_by"}
@@ -221,7 +192,6 @@ def replay(baselines, merged, bar):
     if dups:
         raise ValueError(f"duplicate submission_id in replay: {dups}")
     bar = exact_bar(bar)
-    timed = _check_times(merged)
     base_ok = [b for b in baselines if b.get("passed")]
     accepted = []  # significant records, in merge order
     listed_so_far = list(base_ok)
@@ -239,8 +209,7 @@ def replay(baselines, merged, bar):
                            "advances_by": [], "witnesses": {},
                            "reason": f"no significant records on a {entry['task_role']} task"}
             continue
-        seen = [a for a in accepted if not timed or a["merged_at"] < entry["circuit_changed_at"]]
-        v = significance_verdict(entry, pareto_frontier(base_ok + seen), bar)
+        v = significance_verdict(entry, pareto_frontier(base_ok + accepted), bar)
         significant = v["is_significant"] and advancing
         if significant:
             accepted.append(entry)

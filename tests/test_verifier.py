@@ -504,6 +504,83 @@ def test_submission_directory_names_are_restricted(tmp_path, valid_h2_circuit, b
     assert not res["passed"] and "directory name" in res["reason"]
 
 
+def _bumped_version(old):
+    """A version distinct from old whatever old is, so the test outlives any real bump or freeze."""
+    return f"{old}.next"
+
+
+def test_compatible_suite_version_handling(tmp_path, valid_h2_circuit, monkeypatch):
+    old_version = SUITE["version"]
+    new_version = _bumped_version(old_version)
+    bumped = {**SUITE, "version": new_version, "compatible_versions": [old_version]}
+    monkeypatch.setattr(verify, "load_suite", lambda: bumped)
+    c = valid_h2_circuit
+    text = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+
+    # Historical submission recorded under a compatible prior suite version.
+    old_env = valid_envelope("old-entry", c, text)
+    old_dir = write_submission(tmp_path, "old-entry", c,
+                               envelope_bytes=(json.dumps(old_env, indent=1) + "\n").encode())
+    assert verify.verify_submission_dir(old_dir)["passed"]
+    strict = verify.verify_submission_dir(old_dir, require_current_version=True)
+    assert not strict["passed"] and "challenge_version" in strict["reason"]
+
+    # Mismatched challenge_version vs task_ids suffix is always rejected.
+    mismatch_env = {**old_env, "submission_id": "mismatch-entry", "challenge_version": new_version}
+    mismatch_dir = write_submission(tmp_path, "mismatch-entry", c,
+                                    envelope_bytes=(json.dumps(mismatch_env, indent=1) + "\n").encode())
+    mismatch = verify.verify_submission_dir(mismatch_dir)
+    assert not mismatch["passed"] and "task_ids" in mismatch["reason"]
+
+    # Unlisted suite version is always rejected.
+    unknown_version = f"{old_version}.unlisted"
+    unknown_env = {**old_env, "submission_id": "unknown-entry", "challenge_version": unknown_version,
+                   "task_ids": [f"{c['task_id']}@{unknown_version}"]}
+    unknown_dir = write_submission(tmp_path, "unknown-entry", c,
+                                   envelope_bytes=(json.dumps(unknown_env, indent=1) + "\n").encode())
+    unknown = verify.verify_submission_dir(unknown_dir)
+    assert not unknown["passed"] and "challenge_version" in unknown["reason"]
+
+
+def test_committed_suite_compatible_versions_are_well_formed():
+    versions = verify.accepted_suite_versions(SUITE)
+    assert versions[0] == SUITE["version"]
+    assert verify.accepted_suite_versions(SUITE, require_current=True) == (SUITE["version"],)
+
+
+def test_accepted_suite_versions_lists_current_first_without_repeats():
+    suite = {"version": "2.0.0", "compatible_versions": ["1.0.0", "2.0.0", "1.0.0", "1.1.0"]}
+    assert verify.accepted_suite_versions(suite) == ("2.0.0", "1.0.0", "1.1.0")
+    assert verify.accepted_suite_versions({"version": "2.0.0"}) == ("2.0.0",)
+
+
+@pytest.mark.parametrize("bad", ["0.1.0-draft", None, {"0.1.0-draft": True}, ("0.1.0-draft",), [1], [""],
+                                 ["0.1.0-draft", None]])
+def test_malformed_compatible_versions_is_a_clear_error(bad):
+    suite = {"version": "0.1.0", "compatible_versions": bad}
+    with pytest.raises(ValueError, match="compatible_versions must be a list of version strings"):
+        verify.accepted_suite_versions(suite)
+    # Strict mode reads the same field, so a malformed suite.json is refused there too.
+    with pytest.raises(ValueError, match="compatible_versions"):
+        verify.accepted_suite_versions(suite, require_current=True)
+
+
+@pytest.mark.parametrize("bad", [None, "", 1])
+def test_malformed_suite_version_is_a_clear_error(bad):
+    with pytest.raises(ValueError, match="version must be a non-empty string"):
+        verify.accepted_suite_versions({"version": bad, "compatible_versions": []})
+
+
+def test_malformed_compatible_versions_fails_submission_verification(tmp_path, valid_h2_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda: {**SUITE, "compatible_versions": "0.1.0-draft"})
+    c = valid_h2_circuit
+    text = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+    env = valid_envelope("any-entry", c, text)
+    d = write_submission(tmp_path, "any-entry", c, envelope_bytes=(json.dumps(env, indent=1) + "\n").encode())
+    with pytest.raises(ValueError, match="compatible_versions must be a list of version strings"):
+        verify.verify_submission_dir(d)
+
+
 def test_hostile_undeclared_ancilla_is_rejected(valid_h2_circuit):
     res = verify.verify_circuit(hostile.undeclared_ancilla(valid_h2_circuit))
     assert not res["passed"] and "invalid 2q targets" in res["reason"]
@@ -567,50 +644,36 @@ def test_ancilla_entries_can_be_significant_on_an_ancilla_free_board():
 
 
 def test_a_significant_record_must_be_board_advancing():
-    base = [entry("b", 1000, 1000, 0)]
-    merged = [dict(entry("a", 900, 900, 0), merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z"),
-              dict(entry("c", 940, 940, 0), merged_at="2026-12-19T11:00:00Z", circuit_changed_at="2026-12-19T09:30:00Z")]
-    levels, _ = frontier.replay(base, merged, BAR)
-    # c clears the bar against the frontier it was written against, but a beats it on every axis.
-    assert levels["a"]["level"] == "significant_record"
+    # q is far better on T-count but far worse on T-depth; p needs an ancilla.
+    base = [entry("q", 500, 2000, 0), entry("p", 1000, 1000, 1)]
+    # r uses no ancilla, so p is no witness for it and it is a sub-bar record.
+    r = entry("r", 950, 950, 0)
+    # c clears the bar against p, but r, which merged first, weakly dominates it.
+    c = entry("c", 950, 950, 1)
+    levels, _ = frontier.replay(base, [r, c], BAR)
+    assert levels["r"]["level"] == "record" and levels["r"]["board_advancing"]
     assert levels["c"]["level"] == "valid" and not levels["c"]["board_advancing"]
     assert "did not advance" in levels["c"]["reason"]
 
 
-def test_concurrent_prs_are_judged_against_the_same_frontier():
+def test_concurrent_prs_are_judged_in_merge_order():
     base = [entry("b", 1000, 1000, 0)]
-
-    def pr(sid, t, d, changed, merged):
-        return dict(entry(sid, t, d, 0), circuit_changed_at=changed, merged_at=merged)
-
-    # Both circuits were final before either merged, and neither beats the other.
+    vec = {"p1": (940, 1000), "p2": (1000, 940)}
+    # Neither beats the other, and each clears the bar against b alone. The one
+    # merged first is a significant record and raises the bar for the other.
     for first, second in (("p1", "p2"), ("p2", "p1")):
-        vec = {"p1": (940, 1000), "p2": (1000, 940)}
-        changed = {"p1": "2026-12-19T09:00:00Z", "p2": "2026-12-19T09:10:00Z"}
-        order = [pr(first, *vec[first], changed[first], "2026-12-19T10:00:00Z"),
-                 pr(second, *vec[second], changed[second], "2026-12-19T11:00:00Z")]
-        levels, _ = frontier.replay(base, order, BAR)
-        assert levels["p1"]["level"] == levels["p2"]["level"] == "significant_record", (first, second)
-    # Without times, the second to merge would have met the first: merge order would decide.
-    levels, _ = frontier.replay(base, [entry("p1", 940, 1000, 0), entry("p2", 1000, 940, 0)], BAR)
-    assert levels["p2"]["level"] == "record"
-    # A circuit changed after p1 merged is judged against p1.
-    p1 = pr("p1", 940, 1000, "2026-12-19T09:00:00Z", "2026-12-19T10:00:00Z")
-    levels, _ = frontier.replay(base, [p1, pr("p3", 960, 900, "2026-12-19T10:30:00Z", "2026-12-19T12:00:00Z")], BAR)
-    assert levels["p3"]["level"] == "significant_record" and levels["p3"]["significance_witness"] == "p1"
-    levels, _ = frontier.replay(base, [p1, pr("p4", 1000, 960, "2026-12-19T10:30:00Z", "2026-12-19T12:00:00Z")], BAR)
-    assert levels["p4"]["level"] == "record"  # 4% better than b on T-depth, and p1 now sets the bar
+        levels, _ = frontier.replay(base, [entry(first, *vec[first], 0), entry(second, *vec[second], 0)], BAR)
+        assert levels[first]["level"] == "significant_record", (first, second)
+        assert levels[second]["level"] == "record" and levels[second]["board_advancing"], (first, second)
 
 
-def test_replay_refuses_inconsistent_times():
+def test_replay_ignores_timestamps():
+    # Timed replay was removed: times on a receipt change nothing.
     base = [entry("b", 1000, 1000, 0)]
-    a = dict(entry("a", 900, 900, 0), merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z")
-    with pytest.raises(ValueError):
-        frontier.replay(base, [a, entry("c", 800, 800, 0)], BAR)          # times on some entries only
-    with pytest.raises(ValueError):
-        frontier.replay(base, [dict(a, circuit_changed_at="2026-12-19T11:00:00Z")], BAR)  # changed after merge
-    with pytest.raises(ValueError):
-        frontier.replay(base, [dict(a, merged_at="2026-12-19 10:00")], BAR)               # not ISO 8601 UTC
+    plain = [entry("p1", 940, 1000, 0), entry("p2", 1000, 940, 0)]
+    timed = [dict(e, merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z") for e in plain]
+    (lt, ft), (lp, fp) = frontier.replay(base, timed, BAR), frontier.replay(base, plain, BAR)
+    assert lt == lp and [e["submission_id"] for e in ft] == [e["submission_id"] for e in fp]
 
 
 def test_bar_on_tiny_t_counts_uses_exact_arithmetic():
@@ -1005,6 +1068,60 @@ def test_gate_only_cap_uses_the_worst_dense_share():
     d1 = calibrate_caps.max_dense_ops(cap + 1, n)
     assert d1 * per_dense + (cap + 1 - d1) * per_mono > spare
     assert cap < int(spare / (0.5 * per_dense + 0.5 * per_mono))
+
+
+def _calibrate_caps():
+    import sys
+    sys.path.insert(0, str(ROOT / "calibration"))
+    import calibrate_caps
+    return calibrate_caps
+
+
+PINNED_ENV = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
+              "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24", "ImageVersion": "20261214.1.0"}
+
+
+def test_calibration_pinned_runner_is_read_from_the_environment():
+    cc = _calibrate_caps()
+    details = cc.runner_details(PINNED_ENV)
+    assert cc.is_pinned_runner(details)
+    assert details["image_version"] == "20261214.1.0"
+    # A workstation, a self-hosted runner and another image are not the pinned runner.
+    assert not cc.is_pinned_runner(cc.runner_details({}))
+    assert not cc.is_pinned_runner(cc.runner_details({**PINNED_ENV, "RUNNER_ENVIRONMENT": "self-hosted"}))
+    assert not cc.is_pinned_runner(cc.runner_details({**PINNED_ENV, "ImageOS": "ubuntu22"}))
+    assert not cc.is_pinned_runner(cc.runner_details({**PINNED_ENV, "GITHUB_ACTIONS": "false"}))
+    with pytest.raises(SystemExit):  # the old self-declaration flag is gone
+        cc.main(["--pinned-runner"])
+
+
+@pytest.mark.parametrize("budget, want_rc", [(-5.0, 1), (1e6, 0)])
+def test_calibration_exits_nonzero_when_a_cap_does_not_fit(tmp_path, monkeypatch, capsys, budget, want_rc):
+    cc = _calibrate_caps()
+    for k in PINNED_ENV:
+        monkeypatch.delenv(k, raising=False)
+    # One task, the smallest, keeps the measurement quick.
+    def width(tmeta):
+        task, _ = verify.load_task(tmeta["id"])
+        return task["target_qubits"] + task["max_ancillas"]
+    smallest = min(SUITE["tasks"], key=width)
+    monkeypatch.setattr(verify, "load_suite", lambda: {**SUITE, "tasks": [smallest]})
+    # This tests the verdict, not the timing: charge a fixed cost per dense op and skip the slow error search.
+    real_sim = cc._sim_seconds
+
+    def sim(n, n_tgt, circ):
+        seconds, cost = real_sim(n, n_tgt, circ)
+        return seconds + 1e-3 * cost["dense_ops"], cost
+    monkeypatch.setattr(cc, "_sim_seconds", sim)
+    monkeypatch.setattr(cc, "_error_seconds", lambda task, U, n: 0.1)
+    out = tmp_path / "caps.json"
+    rc = cc.main(["--budget", str(budget), "--monomial-sample", "300", "--dense-sample", "3", "--out", str(out)])
+    assert rc == want_rc
+    printed = capsys.readouterr().out
+    assert ("::error::" in printed) == (want_rc == 1)
+    caps = json.loads(out.read_text())
+    assert caps["pinned_runner"] is False and caps["runner"]["github_actions"] is False
+    assert [r["draft_dense_op_cap_fits"] for r in caps["rows"]] == [want_rc == 0]
 
 
 def test_board_advancing_is_an_event_that_survives_being_beaten():

@@ -111,12 +111,22 @@ def pr_tree(tmp_path):
 H2_BASELINE = next((d.name for d in sorted((ROOT / "submissions").glob("baseline-h2-*")) if d.is_dir()), None)
 
 
-def _add(root, sub_id, src=H2_BASELINE, mutate=None):
+def _add(root, sub_id, src=H2_BASELINE, mutate=None, version=None):
+    """Commit a copy of a committed entry as a new submission.
+
+    The copy is restamped to `version`, by default the suite's current version:
+    a new submission must name it, while the committed baselines keep the
+    version they were recorded at, which falls behind at every bump.
+    """
     d = root / "submissions" / sub_id
     shutil.copytree(ROOT / "submissions" / src, d)
     env = json.loads((d / "submission.json").read_text())
     env["submission_id"] = sub_id
     env.pop("baseline", None)  # a copy under a new id is an ordinary submission
+    version = verify.load_suite()["version"] if version is None else version
+    task_id = env["task_ids"][0].partition("@")[0]
+    env["challenge_version"] = version
+    env["task_ids"] = [f"{task_id}@{version}"]
     if mutate:
         mutate(d, env)
     (d / "submission.json").write_text(json.dumps(env, indent=1) + "\n")
@@ -263,7 +273,7 @@ def test_verify_changed_all_verifies_every_submission(pr_tree, capsys):
 def test_verify_changed_timeout_exits_124_without_writing_invalid_receipt(pr_tree, tmp_path, monkeypatch, capsys):
     import time
     _add(pr_tree, "slow-entry")
-    monkeypatch.setattr(verify, "verify_submission_dir", lambda p: time.sleep(5))
+    monkeypatch.setattr(verify, "verify_submission_dir", lambda p, **_kw: time.sleep(5))
     out_dir = tmp_path / "receipts"
     rc = verify_changed.main(["--root", str(pr_tree), "--base", "main", "--out-dir", str(out_dir),
                               "--timeout-seconds", "0.05"])
@@ -281,7 +291,7 @@ def test_verify_changed_second_sigterm_still_exits_124(pr_tree, tmp_path, monkey
 
     _add(pr_tree, "slow-entry")
 
-    def two_signals(_p):
+    def two_signals(_p, **_kw):
         os.kill(os.getpid(), signal.SIGTERM)
 
     real_print = print
@@ -298,3 +308,35 @@ def test_verify_changed_second_sigterm_still_exits_124(pr_tree, tmp_path, monkey
     assert rc == verify_changed.TIMEOUT_EXIT_CODE
     assert "TIMEOUT  slow-entry" in capsys.readouterr().out
     assert signal.getsignal(signal.SIGTERM) == prev
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_verify_changed_requires_current_version_on_pr_but_allows_compatible_on_all(pr_tree, monkeypatch, capsys):
+    base_suite = verify.load_suite()
+    old_version = base_suite["version"]
+    # Distinct from the current version whatever it is, so the test outlives a real bump or freeze.
+    bumped = {**base_suite, "version": f"{old_version}.next", "compatible_versions": [old_version]}
+    monkeypatch.setattr(verify, "load_suite", lambda: bumped)
+    _add(pr_tree, "legacy-entry", version=old_version)
+
+    # A new PR submission targeting the prior compatible version is refused.
+    assert verify_changed.main(["--root", str(pr_tree), "--base", "main"]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  legacy-entry" in out and "challenge_version" in out
+
+    # The --all compatibility sweep accepts committed entries under compatible_versions.
+    assert verify_changed.main(["--root", str(pr_tree), "--all"]) == 0
+    assert "ok    legacy-entry" in capsys.readouterr().out
+
+
+def test_calibrate_caps_workflow_runs_on_pinned_runner():
+    wf = (ROOT / ".github" / "workflows" / "calibrate-caps.yml").read_text()
+    assert "workflow_dispatch:" in wf
+    assert "runs-on: ubuntu-24.04" in wf
+    assert "enable-cache: false" in wf
+    assert "calibration/calibrate_caps.py" in wf
+    # Where the run happened is read from the environment, never declared by a flag.
+    assert "--pinned-runner" not in wf
+    # The step propagates the script's exit status after writing the summary.
+    assert 'exit "$rc"' in wf
+    assert "actions/upload-artifact@" in wf
