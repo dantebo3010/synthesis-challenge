@@ -283,3 +283,39 @@ def test_fetch_and_read_real_pull_refs(repo, tmp_path, monkeypatch, capsys):
     assert rc == 1 and "#10 by bob" in out, out
     refs = _git(repo, "for-each-ref", "refs/pr-dup/").decode()
     assert refs == "", "fetched heads are removed again"
+
+
+def test_fetching_pr_heads_keeps_a_full_clone_complete(repo, tmp_path, monkeypatch, capsys):
+    """A local preflight sees its own open PR among the others. Fetching that head
+    must not graft a shallow boundary onto the checked-out branch's own commit."""
+    origin = str(tmp_path / "origin")
+    _git(str(tmp_path), "clone", "-q", "--bare", repo, origin)
+    _git(origin, "update-ref", "refs/pull/10/head", "refs/heads/pr")
+    _git(repo, "remote", "add", "origin", "file://" + origin)
+    _git(repo, "fetch", "-q", "origin")
+
+    monkeypatch.setattr(D, "open_prs", lambda repo, exclude: {10: {"author": "alice", "title": "t"}})
+    monkeypatch.setattr(D, "pr_circuits", lambda repo, n: ["submissions/alice-1/circuit.txt"])
+    D.main(["--root", repo, *_ARGS])
+    capsys.readouterr()
+    assert _git(repo, "rev-parse", "--is-shallow-repository").decode().strip() == "false"
+    assert _git(repo, "merge-base", "origin/main", "HEAD").strip(), "history to the base is intact"
+
+
+def test_a_shallow_clone_still_reads_the_pr_heads(repo, tmp_path, monkeypatch, capsys):
+    origin = str(tmp_path / "origin")
+    _git(str(tmp_path), "clone", "-q", "--bare", repo, origin)
+    _git(origin, "update-ref", "refs/pull/10/head", "refs/heads/pr")
+    work = str(tmp_path / "work")
+    _git(str(tmp_path), "clone", "-q", "--depth=1", "-b", "main", "file://" + origin, work)
+    _git(work, "checkout", "-q", "-b", "mine")
+    _write(work, "submissions/carol-1/circuit.txt", A)
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "carol")
+    assert _git(work, "rev-parse", "--is-shallow-repository").decode().strip() == "true"
+
+    monkeypatch.setattr(D, "open_prs", lambda repo, exclude: {10: {"author": "alice", "title": "t"}})
+    monkeypatch.setattr(D, "pr_circuits", lambda repo, n: ["submissions/alice-1/circuit.txt"])
+    rc = D.main(["--root", work, "--base", "origin/main", "--repo", "o/r", "--pr-number", "20"])
+    out = capsys.readouterr().out
+    assert rc == 1 and "#10 by alice" in out, out

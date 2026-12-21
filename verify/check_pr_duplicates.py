@@ -210,8 +210,15 @@ def fetch_heads(root, numbers, repo=None):
     if numbers:
         specs = [f"+refs/pull/{n}/head:{_REF_PREFIX}{n}" for n in numbers]
         remote = fetch_remote(root, repo)
-        # depth 1: only the head commit and its trees are needed to read a file
-        _run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", remote, *specs], cwd=root)
+        # Only the head commit and its trees are needed to read a file, but
+        # --depth=1 in a complete clone writes .git/shallow: a fetched head
+        # that is already local (a preflight run sees its own open PR) becomes
+        # a shallow boundary, cutting the checked-out branch off from the base.
+        # A complete clone fetches whole, which adds only the PRs' own commits;
+        # a clone that is shallow already stays shallow and cheap.
+        shallow = _run_text(["git", "rev-parse", "--is-shallow-repository"], cwd=root).strip() == "true"
+        depth = ["--depth=1"] if shallow else []
+        _run(["git", "fetch", "--quiet", "--no-tags", *depth, remote, *specs], cwd=root)
 
 
 def drop_heads(root, numbers):
