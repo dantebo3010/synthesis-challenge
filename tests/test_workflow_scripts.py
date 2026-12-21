@@ -42,6 +42,67 @@ def test_diagnosis_captures_verifier_fail_and_check_reasons():
     assert "unrelated indented noise" not in joined
 
 
+def test_diagnosis_find_pr_same_repo_run_uses_the_event():
+    def no_gh(*args, input_text=None):
+        raise AssertionError("no API call expected")
+
+    P.gh, saved = no_gh, P.gh
+    try:
+        assert P.find_pr("o/r", "abc", [{"number": 12}], "alice", "fix/x") == 12
+    finally:
+        P.gh = saved
+
+
+def test_diagnosis_find_pr_fork_run_matches_its_exact_branch_and_head(monkeypatch):
+    import json
+
+    calls = []
+    # Two open PRs share head "abc": #61 from mallory (opened later, so listed first by
+    # GitHub) and #50 from alice. Only the branch the run came from may be chosen.
+    by_head = {
+        "alice%3Afix%2Fx": [{"number": 50, "head": {"sha": "abc"}}],
+        "mallory%3Acopy": [{"number": 61, "head": {"sha": "abc"}}],
+        "alice%3Amoved": [{"number": 70, "head": {"sha": "newer"}}],
+    }
+
+    def fake_gh(*args, input_text=None):
+        calls.append(args)
+        assert args[0] == "api" and "/pulls?state=open&head=" in args[1], args
+        return json.dumps(by_head.get(args[1].split("head=")[1], []))
+
+    monkeypatch.setattr(P, "gh", fake_gh)
+    assert P.find_pr("o/r", "abc", [], "alice", "fix/x") == 50
+    assert P.find_pr("o/r", "abc", [], "mallory", "copy") == 61
+    # The branch has moved on since the run: its PR is no longer at the commit that ran.
+    assert P.find_pr("o/r", "abc", [], "alice", "moved") is None
+    # No open PR from that branch (closed, or never opened).
+    assert P.find_pr("o/r", "abc", [], "alice", "gone") is None
+    # Exactly one query per lookup, and never by commit alone.
+    assert len(calls) == 4 and not any("/commits/" in c[1] for c in calls)
+
+
+def test_diagnosis_find_pr_without_head_or_on_bad_answers_is_none(monkeypatch):
+    import subprocess
+
+    def boom(*args, input_text=None):
+        raise AssertionError("no API call expected")
+
+    monkeypatch.setattr(P, "gh", boom)
+    assert P.find_pr("o/r", "abc", [], "", "fix/x") is None
+    assert P.find_pr("o/r", "abc", [], "alice", "") is None
+
+    for answer in ("not json", '{"message": "Not Found"}', '[1, "x", {"head": null}]',
+                   '[{"number": "50", "head": {"sha": "abc"}}]'):
+        monkeypatch.setattr(P, "gh", lambda *a, input_text=None, answer=answer: answer)
+        assert P.find_pr("o/r", "abc", [], "alice", "fix/x") is None, answer
+
+    def http_error(*args, input_text=None):
+        raise subprocess.CalledProcessError(1, "gh")
+
+    monkeypatch.setattr(P, "gh", http_error)
+    assert P.find_pr("o/r", "abc", [], "alice", "fix/x") is None
+
+
 def test_tree_sweep_finds_strays_symlinks_and_duplicates(tmp_path):
     s = tmp_path / "submissions"
     (s / "good").mkdir(parents=True)

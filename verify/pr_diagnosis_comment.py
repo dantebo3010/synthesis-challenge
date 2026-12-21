@@ -9,7 +9,8 @@ neutralised. One comment per pull request, marked with MARKER, is edited in
 place on every run; a later successful run marks it resolved.
 
 Environment (from the workflow, never interpolated into a shell command):
-GH_TOKEN, REPO, HEAD_SHA, RUN_ID, CONCLUSION, PULL_REQUESTS_JSON.
+GH_TOKEN, REPO, HEAD_SHA, HEAD_OWNER, HEAD_BRANCH, RUN_ID, CONCLUSION,
+PULL_REQUESTS_JSON.
 """
 
 import json
@@ -17,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 MARKER = "<!-- synthesis-pr-diagnosis -->"
 MAX_LINES = 60
@@ -84,14 +86,42 @@ def existing_comment(repo, pr):
     return None
 
 
+def find_pr(repo: str, head: str, prs: list, head_owner: str = "", head_branch: str = ""):
+    """The number of the open PR this workflow_run belongs to, or None.
+
+    A same-repository run names its PR in the event's `pull_requests`. A fork's
+    run carries an empty array, so it is looked up by the exact branch it came
+    from: the open PR whose head is `<head_owner>:<head_branch>`, accepted only
+    if that head is still the commit that ran. There is deliberately no lookup
+    by commit alone (`/commits/{sha}/pulls`, or scanning open PRs for the SHA):
+    anyone can push an existing commit to a fork and open a PR from it, and a
+    SHA match would then move another PR's diagnosis comment. Any API error or
+    unexpected answer means no PR, so no comment, rather than a wrong one.
+    """
+    if prs:
+        return prs[0]["number"]
+    if not (head_owner and head_branch):
+        return None
+    q = urllib.parse.quote(f"{head_owner}:{head_branch}", safe="")
+    try:
+        found = json.loads(gh("api", f"repos/{repo}/pulls?state=open&head={q}"))
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
+        print(f"could not look up the pull request for {head_owner}:{head_branch}: {e}")
+        return None
+    if not isinstance(found, list):
+        return None
+    for item in found:
+        if isinstance(item, dict) and (item.get("head") or {}).get("sha") == head \
+                and isinstance(item.get("number"), int):
+            return item["number"]
+    return None
+
+
 def main():
     repo, head = os.environ["REPO"], os.environ["HEAD_SHA"]
     run_id, conclusion = os.environ["RUN_ID"], os.environ["CONCLUSION"]
     prs = json.loads(os.environ.get("PULL_REQUESTS_JSON") or "[]")
-    pr = prs[0]["number"] if prs else None
-    if pr is None:  # a fork's run carries no pull request: find it by head SHA
-        found = json.loads(gh("api", f"repos/{repo}/commits/{head}/pulls"))
-        pr = found[0]["number"] if found else None
+    pr = find_pr(repo, head, prs, os.environ.get("HEAD_OWNER", ""), os.environ.get("HEAD_BRANCH", ""))
     if pr is None:
         print("no pull request for this run; nothing to do")
         return 0
