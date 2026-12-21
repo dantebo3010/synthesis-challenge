@@ -13,8 +13,9 @@ name: pr-checks
 # plus the pull requests ahead in the queue) and the submitted tree is the
 # queued merge commit. Both jobs run again there, so a pull request is judged
 # against the main it actually merges into, without a branch update first.
-# The checks that read only the PR author and body passed on the pull request
-# and are skipped in the queue (verify/run_pr_checks.py, PR_ONLY).
+# Every check runs in the queue as on the pull request: the job reads the PR
+# number from the queue's branch name, and the author and current body from
+# the API, since a merge_group event carries neither.
 #
 # uv's cache is off in both jobs: a pull request could otherwise seed a cache
 # that a later trusted step restores.
@@ -129,13 +130,18 @@ jobs:
                 echo "::error::cannot read the pull request number from the merge-queue ref"
                 exit 1
               fi
-              python3 verify/run_pr_checks.py --root ../submitted --base "$BASE_REV" \
-                --pr-number "$PR_NUMBER" --repo "$REPO" --merge-group
-            else
-              python3 verify/run_pr_checks.py --root ../submitted --base "$BASE_REV" \
-                --author "$PR_AUTHOR" --pr-number "$PR_NUMBER" --repo "$REPO" \
-                --body-file "$RUNNER_TEMP/pr_body.md"
+              # The author and the body as they are now, so a body edited after
+              # queueing is checked too. The body stays in a file, never in a command.
+              PR_AUTHOR=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.user.login')
+              gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr_body.md"
+              if [ -z "$PR_AUTHOR" ]; then
+                echo "::error::cannot read the author of pull request #$PR_NUMBER"
+                exit 1
+              fi
             fi
+            python3 verify/run_pr_checks.py --root ../submitted --base "$BASE_REV" \
+              --author "$PR_AUTHOR" --pr-number "$PR_NUMBER" --repo "$REPO" \
+              --body-file "$RUNNER_TEMP/pr_body.md"
           elif [ -f verify/validator_manifest.json ]; then
             echo "::error::verify/run_pr_checks.py is missing from the trusted checkout"
             exit 1

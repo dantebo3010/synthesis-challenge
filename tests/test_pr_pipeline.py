@@ -88,30 +88,6 @@ def test_runner_fails_a_missing_check_and_reports_every_failure(tmp_path, monkey
 
 
 
-def test_merge_queue_skips_only_the_author_and_body_checks(tmp_path, monkeypatch, capfd):
-    for script in ("check_submission_scope.py", "check_authorship.py", "check_pr_duplicates.py",
-                   "check_size_budget.py", "check_added_blobs.py", "check_submissions_format.py",
-                   "check_prose.py", "check_validator_integrity.py"):
-        (tmp_path / script).write_text("import sys; print(' '.join(sys.argv[1:])); sys.exit(0)\n")
-    monkeypatch.setattr(run_pr_checks, "HERE", tmp_path)
-    monkeypatch.setattr(run_pr_checks, "maintainers", lambda path: ["someone"])
-    code = run_pr_checks.main(["--root", "r", "--base", "abc123", "--pr-number", "84", "--repo", "o/r",
-                               "--merge-group"])
-    out = capfd.readouterr().out
-    assert code == 0
-    assert set(run_pr_checks.PR_ONLY) == {"authorship", "prose"}
-    for name in run_pr_checks.PR_ONLY:
-        assert any(line.split()[0:1] == [name] and "skipped (merge queue" in line for line in out.splitlines())
-    # The duplicate check still runs in the queue, against the queue's base, excluding the PR itself.
-    assert "--base abc123 --repo o/r --pr-number 84" in out
-
-
-def test_a_pull_request_run_still_needs_author_and_body(capsys):
-    with pytest.raises(SystemExit) as exc:
-        run_pr_checks.main(["--root", "r", "--pr-number", "1", "--repo", "o/r"])
-    assert exc.value.code == 2 and "--author, --body-file" in capsys.readouterr().err
-
-
 # --- verify_changed ---
 
 def _git(root, *args):
@@ -294,7 +270,11 @@ def test_the_merge_queue_runs_both_required_jobs():
     checks_job = text.split("\n  checks:\n", 1)[1]
     assert "    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n" in checks_job
     assert "github.event.merge_group.base_sha" in checks_job.split("\n    steps:", 1)[0]
-    assert "--merge-group" in checks_job
+    # The queue runs the same eight checks: author and current body come from the API, by PR number.
+    assert "--merge-group" not in checks_job and checks_job.count("verify/run_pr_checks.py --root") == 1
+    queue = checks_job.split('if [ "$EVENT" = "merge_group" ]; then', 1)[1].split("\n            fi\n", 1)[0]
+    assert "--jq '.user.login'" in queue and '> "$RUNNER_TEMP/pr_body.md"' in queue
+    assert queue.count("exit 1") == 2  # no PR number, or no author: fail closed
 
 
 @pytest.mark.parametrize("ref,number", [
