@@ -79,11 +79,22 @@ def render(lines, head_sha, run_url, resolved=False):
 
 
 def existing_comment(repo, pr):
-    comments = json.loads(gh("api", f"repos/{repo}/issues/{pr}/comments", "--paginate"))
-    for c in comments:
-        if MARKER in (c.get("body") or "") and c.get("user", {}).get("login") == "github-actions[bot]":
-            return c["id"]
+    pages = json.loads(gh("api", f"repos/{repo}/issues/{pr}/comments", "--paginate", "--slurp"))
+    for page in pages:
+        for c in page:
+            if MARKER in (c.get("body") or "") and c.get("user", {}).get("login") == "github-actions[bot]":
+                return c["id"]
     return None
+
+
+def is_current_pr_head(repo: str, pr: int, head: str) -> bool:
+    """True only if PR's current head SHA still matches the completed run's SHA."""
+    try:
+        info = json.loads(gh("api", f"repos/{repo}/pulls/{pr}"))
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
+        print(f"could not verify current head for PR #{pr}: {e}")
+        return False
+    return isinstance(info, dict) and (info.get("head") or {}).get("sha") == head
 
 
 def find_pr(repo: str, head: str, prs: list, head_owner: str = "", head_branch: str = ""):
@@ -124,6 +135,9 @@ def main():
     pr = find_pr(repo, head, prs, os.environ.get("HEAD_OWNER", ""), os.environ.get("HEAD_BRANCH", ""))
     if pr is None:
         print("no pull request for this run; nothing to do")
+        return 0
+    if prs and not is_current_pr_head(repo, pr, head):
+        print(f"PR #{pr} has moved past {head[:7]}; skipping stale diagnosis")
         return 0
     cid = existing_comment(repo, pr)
     if conclusion == "success":
