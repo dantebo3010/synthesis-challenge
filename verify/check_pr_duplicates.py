@@ -26,7 +26,10 @@ next run either way.
 Needs `gh` (the GitHub CLI, on every hosted runner) with a token that can
 read the repository's pull requests, and a checkout whose `origin` serves
 refs/pull/<n>/head (the base repository holds every PR's head commits, forks
-included). Everything it does on GitHub is read-only. A listing that fails is
+included). The other PRs' heads are fetched with --depth=1 into a throwaway
+bare repository that is deleted before exit, so the checkout's own objects,
+refs and shallow file are never written. Everything it does on GitHub is
+read-only. A listing that fails is
 refused: the check fails closed, and is rerun once GitHub answers, rather than
 pass a PR whose comparison against the open PRs did not run. Post-merge
 duplicate circuits on main are swept by verify/check_submission_tree.py in
@@ -47,8 +50,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -57,14 +62,20 @@ CIRCUIT_FILE = "circuit.txt"
 # numpy and scipy, and this check must run before they are installed.
 _CIRCUIT_PATH = re.compile(r"submissions/[a-z0-9][a-z0-9-]{0,127}/" + re.escape(CIRCUIT_FILE))
 
-# Where the other PRs' heads are fetched to; removed again before exit.
+# Where the other PRs' heads are fetched to, inside a throwaway bare
+# repository that is deleted again before exit.
 _REF_PREFIX = "refs/pr-dup/"
 
+# Variables git sets for hooks and worktrees that would point a git command at
+# the caller's repository instead of the throwaway one.
+_GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                      "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE")
 
-def _run(cmd, cwd=None, data=None):
+
+def _run(cmd, cwd=None, data=None, env=None):
     """Return the stdout of `cmd` as bytes, raising CalledProcessError with its stderr on failure."""
     try:
-        return subprocess.run(cmd, cwd=cwd, input=data, check=True, capture_output=True).stdout
+        return subprocess.run(cmd, cwd=cwd, input=data, check=True, capture_output=True, env=env).stdout
     except subprocess.CalledProcessError as e:
         e.stderr = (e.stderr or b"").decode("utf-8", "replace")
         raise
@@ -97,11 +108,20 @@ def changed_circuits(root, base):
     return [f for f in out.split("\0") if is_circuit(f)]
 
 
-def _read_blobs(root, specs):
-    """Return the bytes of each `<rev>:<path>` in `specs`, in one `git cat-file --batch`."""
+def _clean_env():
+    """The environment without the variables that point git at a particular repository."""
+    return {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}
+
+
+def _read_blobs(root, specs, git_dir=None):
+    """Return the bytes of each `<rev>:<path>` in `specs`, in one `git cat-file --batch`.
+
+    Reads the repository at `root`, or the bare repository `git_dir` when given.
+    """
     if not specs:
         return []
-    out = _run(["git", "cat-file", "--batch"], cwd=root, data=("\n".join(specs) + "\n").encode())
+    git, env = (["git", f"--git-dir={git_dir}"], _clean_env()) if git_dir else (["git"], None)
+    out = _run([*git, "cat-file", "--batch"], cwd=root, data=("\n".join(specs) + "\n").encode(), env=env)
     blobs, pos = [], 0
     for spec in specs:
         nl = out.index(b"\n", pos)
@@ -205,31 +225,54 @@ def fetch_remote(root, repo=None):
     return f"https://github.com/{repo}.git"
 
 
+def _fetch_url(root, remote):
+    """The URL behind `remote` (a remote name or a URL), usable from any directory."""
+    if "://" in remote:
+        return remote
+    url = _run_text(["git", "remote", "get-url", remote], cwd=root).strip()
+    if "://" in url or re.match(r"^[^/]+@[^/:]+:", url):
+        return url
+    # A local path (tests), relative to the checkout it was configured in.
+    return os.path.abspath(os.path.join(root, url))
+
+
 def fetch_heads(root, numbers, repo=None):
-    """Fetch refs/pull/<n>/head of each PR into the checkout at `root`."""
-    if numbers:
-        specs = [f"+refs/pull/{n}/head:{_REF_PREFIX}{n}" for n in numbers]
-        remote = fetch_remote(root, repo)
-        # Only the head commit and its trees are needed to read a file, but
-        # --depth=1 in a complete clone writes .git/shallow: a fetched head
-        # that is already local (a preflight run sees its own open PR) becomes
-        # a shallow boundary, cutting the checked-out branch off from the base.
-        # A complete clone fetches whole, which adds only the PRs' own commits;
-        # a clone that is shallow already stays shallow and cheap.
-        shallow = _run_text(["git", "rev-parse", "--is-shallow-repository"], cwd=root).strip() == "true"
-        depth = ["--depth=1"] if shallow else []
-        _run(["git", "fetch", "--quiet", "--no-tags", *depth, remote, *specs], cwd=root)
+    """Fetch refs/pull/<n>/head of each PR into a new throwaway bare repository.
+
+    Returns the path of that repository, for pr_circuit and drop_heads.
+
+    Nothing is written to the repository at `root`. Fetching into it would be
+    unsafe: --depth=1 writes its .git/shallow, and when a fetched head is
+    already local (a preflight run sees its own open PR) that head becomes a
+    shallow boundary, cutting the checked-out branch off from the base in
+    every worktree of the clone, whatever depth the clone had. A separate bare
+    repository keeps --depth=1 cheap in every case and leaves the caller's
+    objects, refs and shallow file untouched.
+    """
+    store = tempfile.mkdtemp(prefix="pr-dup-")
+    try:
+        env = _clean_env()
+        git = ["git", f"--git-dir={store}"]
+        _run([*git, "init", "--quiet", "--bare"], env=env)
+        if numbers:
+            url = _fetch_url(root, fetch_remote(root, repo))
+            specs = [f"+refs/pull/{n}/head:{_REF_PREFIX}{n}" for n in numbers]
+            _run([*git, "fetch", "--quiet", "--no-tags", "--depth=1", url, *specs], env=env)
+    except BaseException:
+        shutil.rmtree(store, ignore_errors=True)
+        raise
+    return store
 
 
-def drop_heads(root, numbers):
-    """Remove the refs fetch_heads created; never fails."""
-    for n in numbers:
-        subprocess.run(["git", "update-ref", "-d", f"{_REF_PREFIX}{n}"], cwd=root, capture_output=True, check=False)
+def drop_heads(store, numbers=()):
+    """Delete the throwaway repository fetch_heads made; never fails."""
+    if store:
+        shutil.rmtree(store, ignore_errors=True)
 
 
-def pr_circuit(root, number, path):
-    """Return the bytes of `path` in PR `number`'s fetched head."""
-    return _read_blobs(root, [f"{_REF_PREFIX}{number}:{path}"])[0]
+def pr_circuit(store, number, path):
+    """Return the bytes of `path` in PR `number`'s head, fetched into `store`."""
+    return _read_blobs(None, [f"{_REF_PREFIX}{number}:{path}"], git_dir=store)[0]
 
 
 def base_collisions(mine, on_base):
@@ -363,7 +406,7 @@ def main(argv=None):
         print(f"{len(prs)} other open PR(s), {len(files)} of them adding or changing circuits")
     if files:
         try:
-            fetch_heads(args.root, sorted(files), repo=args.repo)
+            store = fetch_heads(args.root, sorted(files), repo=args.repo)
         except subprocess.CalledProcessError as e:
             print(f"::error::could not fetch the heads of the open PRs ({e.stderr.strip()}); failing closed, "
                   "rerun this check once GitHub answers")
@@ -372,13 +415,13 @@ def main(argv=None):
             for number in sorted(files):
                 for path in files[number]:
                     try:
-                        others.append((number, path, fingerprint(pr_circuit(args.root, number, path))))
+                        others.append((number, path, fingerprint(pr_circuit(store, number, path))))
                     except Exception as e:
                         print(f"::error::could not read {path} in #{number} ({type(e).__name__}: {e}); "
                               "failing closed")
                         return 1
         finally:
-            drop_heads(args.root, sorted(files))
+            drop_heads(store, sorted(files))
 
     code, lines = verdict(collisions(mine, others), args.pr_number, prs or {}, on_base)
     for line in lines:
