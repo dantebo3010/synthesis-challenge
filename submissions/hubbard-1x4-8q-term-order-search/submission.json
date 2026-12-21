@@ -1,10 +1,10 @@
 {
  "schema_version": "0.1.0",
  "challenge_id": "ft.block-synthesis",
- "challenge_version": "0.1.0-draft",
+ "challenge_version": "0.1.0",
  "track_id": "lattice-evolution",
  "task_ids": [
-  "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3@0.1.0-draft"
+  "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3@0.1.0"
  ],
  "submission_id": "hubbard-1x4-8q-term-order-search",
  "authors": [
