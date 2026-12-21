@@ -48,6 +48,10 @@ A frozen task is never edited. Replacing one means retiring its id and adding a 
 
 Merge a pull request that changes the baselines with a merge commit, not a squash, so the commit named in each baseline's `provenance.source_revision` stays reachable from `main`.
 
+## Merging
+
+Pull requests into `main` merge through GitHub's merge queue. The queue builds each pull request on top of `main` and the pull requests ahead of it, then runs `.github/workflows/pr-checks.yml` again on that merge commit (the `merge_group` event), so nobody has to update a branch before merging. In the queue, the `checks` job skips the authorship and prose checks: they read only the pull request's author and description, which passed on the pull request itself. Every other check runs again, the duplicate check and the verifier included. Set the queue's merge method to merge commit. The board reads merge order from `main`'s first-parent history, and baseline pull requests need a merge commit (see above).
+
 ## The board
 
 `site/build.py` builds the board into a directory (`make site`). It re-verifies every submission and replays each task's levels in merge order, read from `main`'s first-parent history. `.github/workflows/site.yml` builds it on every push to `main` and deploys it to GitHub Pages. The built site is never committed.

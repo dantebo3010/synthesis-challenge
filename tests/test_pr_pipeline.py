@@ -87,6 +87,31 @@ def test_runner_fails_a_missing_check_and_reports_every_failure(tmp_path, monkey
     assert "size budget" in out and "  ok" in out
 
 
+
+def test_merge_queue_skips_only_the_author_and_body_checks(tmp_path, monkeypatch, capfd):
+    for script in ("check_submission_scope.py", "check_authorship.py", "check_pr_duplicates.py",
+                   "check_size_budget.py", "check_added_blobs.py", "check_submissions_format.py",
+                   "check_prose.py", "check_validator_integrity.py"):
+        (tmp_path / script).write_text("import sys; print(' '.join(sys.argv[1:])); sys.exit(0)\n")
+    monkeypatch.setattr(run_pr_checks, "HERE", tmp_path)
+    monkeypatch.setattr(run_pr_checks, "maintainers", lambda path: ["someone"])
+    code = run_pr_checks.main(["--root", "r", "--base", "abc123", "--pr-number", "84", "--repo", "o/r",
+                               "--merge-group"])
+    out = capfd.readouterr().out
+    assert code == 0
+    assert set(run_pr_checks.PR_ONLY) == {"authorship", "prose"}
+    for name in run_pr_checks.PR_ONLY:
+        assert any(line.split()[0:1] == [name] and "skipped (merge queue" in line for line in out.splitlines())
+    # The duplicate check still runs in the queue, against the queue's base, excluding the PR itself.
+    assert "--base abc123 --repo o/r --pr-number 84" in out
+
+
+def test_a_pull_request_run_still_needs_author_and_body(capsys):
+    with pytest.raises(SystemExit) as exc:
+        run_pr_checks.main(["--root", "r", "--pr-number", "1", "--repo", "o/r"])
+    assert exc.value.code == 2 and "--author, --body-file" in capsys.readouterr().err
+
+
 # --- verify_changed ---
 
 def _git(root, *args):
@@ -258,6 +283,32 @@ def test_the_checks_job_runs_only_trusted_code():
     assert "data_only=true" in tests_job and "verify/verify_changed.py --root . --all" in tests_job
     # A submission PR that also carries its notes/<id>.md write-up is still data only.
     assert "grep -qvE '^(submissions|notes)/'" in tests_job
+
+
+def test_the_merge_queue_runs_both_required_jobs():
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    triggers = "\n" + text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+    assert "\n  merge_group:" in triggers and "\n  pull_request:" in triggers
+    tests_job = text.split("\n  tests:\n", 1)[1].split("\n  checks:\n", 1)[0]
+    assert "\n    if:" not in tests_job.split("\n    steps:", 1)[0]
+    checks_job = text.split("\n  checks:\n", 1)[1]
+    assert "    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n" in checks_job
+    assert "github.event.merge_group.base_sha" in checks_job.split("\n    steps:", 1)[0]
+    assert "--merge-group" in checks_job
+
+
+@pytest.mark.parametrize("ref,number", [
+    ("refs/heads/gh-readonly-queue/main/pr-84-b8390f0a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f", "84"),
+    ("refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567", "7"),
+    ("refs/heads/main", ""),
+    ("refs/heads/gh-readonly-queue/main/pr-x-abc", ""),
+])
+def test_the_queue_ref_yields_the_pr_number(ref, number):
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    import re
+    cmd = re.search(r"PR_NUMBER=\$\(printf '%s' \"\$QUEUE_REF\" \| (sed .+)\)$", text, re.M).group(1)
+    out = subprocess.run(["sh", "-c", cmd], input=ref, capture_output=True, text=True, check=True).stdout
+    assert out.strip() == number
 
 
 @pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")

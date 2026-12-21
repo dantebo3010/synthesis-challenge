@@ -11,6 +11,13 @@ one failure does not hide another.
     python3 verify/run_pr_checks.py --root ../submitted --base origin/main \\
         --author LOGIN --pr-number N --repo OWNER/NAME --body-file PATH
 
+In the merge queue (--merge-group) there is no pull request author or body.
+The two checks that read only those (PR_ONLY) already passed on the pull
+request, which the queue requires before it admits it, and nothing the merge
+changes can change their verdict, so they are skipped. Every other check runs
+again against the queued merge commit, the duplicate check included, with the
+pull request number taken from the queue's branch name.
+
 Exit 0 if every check that ran passed, 1 otherwise. Standard library only.
 """
 
@@ -21,6 +28,9 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+
+# Checks that read only the pull request's author and body.
+PR_ONLY = ("authorship", "prose")
 
 
 def maintainers(codeowners_path):
@@ -57,13 +67,22 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", required=True)
     ap.add_argument("--base", default="origin/main")
-    ap.add_argument("--author", required=True)
+    ap.add_argument("--author")
     ap.add_argument("--pr-number", required=True)
     ap.add_argument("--repo", required=True)
-    ap.add_argument("--body-file", required=True)
+    ap.add_argument("--body-file")
+    ap.add_argument("--merge-group", action="store_true",
+                    help="merge-queue run: skip the checks that read only the PR author and body (PR_ONLY)")
     args = ap.parse_args(argv)
+    if not args.merge_group:
+        missing = [f"--{k.replace('_', '-')}" for k in ("author", "body_file") if getattr(args, k) is None]
+        if missing:
+            ap.error("required on a pull request: " + ", ".join(missing))
     results = []
     for name, script, extra in plan(args):
+        if args.merge_group and name in PR_ONLY:
+            results.append((name, "skipped (merge queue: passed on the pull request)"))
+            continue
         path = HERE / script
         if not path.is_file():
             results.append((name, f"FAILED (verify/{script} is missing from the trusted checkout)"))
