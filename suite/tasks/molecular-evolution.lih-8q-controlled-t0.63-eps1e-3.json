@@ -1,10 +1,10 @@
 {
  "id": "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3",
- "suite_version": "0.1.0-draft",
+ "suite_version": "0.1.0",
  "track": "molecular-evolution",
  "role": "scored",
  "description": "LiH (1.595 A), STO-3G, Li 1s frozen, (2e, 4o) active space keeping the degenerate pi pair, Jordan-Wigner, controlled e^{-iHt} with qubit 0 as control (8 + 1 target qubits).",
- "scenario": "Draft. One controlled-U block of phase estimation in a (2e, 4o) LiH active space; the identity term sets the block's relative phase. With t = pi / (lambda_max - lambda_min), epsilon / t is about 1.6 mHa, chemical accuracy. The active space captures only 1.8 mHa of correlation, so this is a compilation target, not a chemically meaningful LiH energy.",
+ "scenario": "One controlled-U block of phase estimation in a (2e, 4o) LiH active space; the identity term sets the block's relative phase. With t = pi / (lambda_max - lambda_min), epsilon / t is about 1.6 mHa, chemical accuracy. The active space captures only 1.8 mHa of correlation, so this is a compilation target, not a chemically meaningful LiH energy.",
  "model": "lih_sto3g_fc_2e4o_jw",
  "hamiltonian_source": {
   "file": "hamiltonians/lih_sto3g_fc_2e4o_jw.json",
@@ -16,7 +16,7 @@
  "target_qubits": 9,
  "max_ancillas": 3,
  "max_gates": 400000,
- "max_dense_ops": 3000,
+ "max_dense_ops": 1500,
  "t": 0.63,
  "epsilon": 0.001,
  "ground_state_energy": -7.8638416949,
