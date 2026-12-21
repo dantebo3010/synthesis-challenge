@@ -1,6 +1,6 @@
 {
  "id": "molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3",
- "suite_version": "0.1.0-draft",
+ "suite_version": "0.1.0",
  "track": "molecular-evolution",
  "role": "smoke",
  "description": "H2 STO-3G (R = 0.7414 A, Jordan-Wigner, 15 Pauli terms). Non-competitive smoke test: n = 4 is small enough for unstructured unitary synthesis.",

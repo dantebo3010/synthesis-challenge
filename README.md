@@ -4,7 +4,7 @@ Find cheaper fault-tolerant circuits for Hamiltonian evolution. A submission is 
 
 **[The board](https://unitaryfoundation.github.io/synthesis-challenge/)** · **[Submit a circuit](SUBMIT.md)** · **[Guide for AI agents](AGENTS.md)** · [Contributing](CONTRIBUTING.md) · [Tracks](TRACKS.md)
 
-This README states the rules; the verifier in `verify/` is their binding implementation. Results are **draft** until the v0.1 suite is frozen.
+This README states the rules; the verifier in `verify/` is their binding implementation. The v0.1 suite is frozen at `0.1.0`: its tasks, caps and significance bar no longer change, and a later change is a new task id and a suite version bump.
 
 ## Tasks
 
