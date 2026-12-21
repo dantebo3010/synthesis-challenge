@@ -20,13 +20,20 @@ the number of maximal runs of 1-qubit gates on one qubit (no two-qubit gate on
 that qubit in between) that contain an H.
 
 The official caps are measured on the pinned GitHub Actions `ubuntu-24.04`
-runner, never on a workstation or the cluster.
+runner, never on a workstation or the cluster. Whether a run happened there is
+read from the runner's environment (`GITHUB_ACTIONS`, `RUNNER_ENVIRONMENT`,
+`ImageOS`), never declared on the command line, and the output JSON records
+the runner image and its version, since `ubuntu-24.04` is a moving image.
+
+The script exits 1, after printing a `::error::` line for each, when a task's
+draft dense-op cap does not fit the budget with its draft gate cap.
 
     python calibration/calibrate_caps.py [--budget 30] [--out caps.json]
 """
 
 import argparse
 import json
+import os
 import pathlib
 import platform
 import time
@@ -106,13 +113,35 @@ def gate_cap_without_dense_cap(spare_seconds, per_dense, per_mono, n_qubits):
     return lo
 
 
-def main():
+PINNED_IMAGE_OS = "ubuntu24"
+
+
+def runner_details(environ=None):
+    """Where this run happened, read from the environment GitHub Actions sets."""
+    env = os.environ if environ is None else environ
+    return {
+        "github_actions": env.get("GITHUB_ACTIONS") == "true",
+        "runner_environment": env.get("RUNNER_ENVIRONMENT"),
+        "runner_os": env.get("RUNNER_OS"),
+        "runner_arch": env.get("RUNNER_ARCH"),
+        "image_os": env.get("ImageOS"),
+        "image_version": env.get("ImageVersion"),
+    }
+
+
+def is_pinned_runner(details):
+    """True only on a GitHub-hosted runner of the pinned ubuntu-24.04 image."""
+    return (details["github_actions"] and details["runner_environment"] == "github-hosted"
+            and details["image_os"] == PINNED_IMAGE_OS)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--budget", type=float, default=30.0)
     ap.add_argument("--monomial-sample", type=int, default=30000)
     ap.add_argument("--dense-sample", type=int, default=300)
     ap.add_argument("--out", help="write the measurements as JSON")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     suite = verify.load_suite()
     rows = []
@@ -148,13 +177,21 @@ def main():
               f"gate cap alone {gate_cap_alone} | dense-op cap with {task['max_gates']} gates: {dense_cap} "
               f"(draft {task['max_dense_ops']}: {'fits' if task['max_dense_ops'] <= dense_cap else 'DOES NOT FIT'})",
               flush=True)
+    runner = runner_details()
     if args.out:
         pathlib.Path(args.out).write_text(json.dumps({
             "budget_seconds": args.budget,
             "machine": platform.machine(), "processor": platform.processor(),
-            "python": platform.python_version(), "pinned_runner": False,
+            "python": platform.python_version(), "pinned_runner": is_pinned_runner(runner),
+            "runner": runner,
             "rows": rows}, indent=1) + "\n")
+    misfits = [r for r in rows if not r["draft_dense_op_cap_fits"]]
+    for r in misfits:
+        print(f"::error::{r['task']}: draft dense-op cap {r['draft_dense_op_cap']} does not fit the "
+              f"{args.budget:g} s budget with the draft gate cap {r['draft_gate_cap']} "
+              f"(at most {r['dense_op_cap_with_draft_gate_cap']})", flush=True)
+    return 1 if misfits else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
