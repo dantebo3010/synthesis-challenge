@@ -1,0 +1,33 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.heisenberg-10q-uncontrolled-t0.11-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "heisenberg-10q-multirate-error-budget",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "multirate second-order Trotter, 6 steps for the 36 coupling and field terms, the one small field term (|c| 0.025) applied once and split at the outer edges; rate classes, nesting, step count and rotation precision searched against the exact error; gridsynth rotations",
+  "tags": [
+   "multirate",
+   "error-budget-allocation",
+   "commuting-groups"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "b51264705d4807621622b499f6f9cc2b6efad33ae6e00ce08a25da6433c98cce"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Claude Opus 5.5",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "instance_specific"
+}
