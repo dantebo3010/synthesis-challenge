@@ -126,13 +126,14 @@ def _families_matching_or_beating(receipt, submissions_dir):
     return found
 
 
-def _receipts(root, ids, jobs, circuits, **kw):
+def _receipts(root, ids, jobs, circuits, check, **kw):
     """Yield (id, receipt) in order; with more than one job, verified in parallel processes.
 
     `circuits` maps the ids judged on their circuit alone to known_task_circuit's answer.
+    `check` raises _VerifyTimeout once a time limit has been signalled; the parallel sweep polls it.
     """
     dirs = [root / "submissions" / sid for sid in ids]
-    if jobs == 1 or len(ids) == 1:
+    if jobs == 1:
         for sid, d in zip(ids, dirs):
             if sid in circuits:
                 circuit, sha256 = circuits[sid]
@@ -140,10 +141,21 @@ def _receipts(root, ids, jobs, circuits, **kw):
             else:
                 yield sid, verify.verify_submission_dir(d, **kw)
         return
-    yield from zip(ids, worker_pool.map_in_processes(verify.verify_submission_dir, dirs, jobs))
+    yield from zip(ids, worker_pool.map_in_processes(verify.verify_submission_dir, dirs, jobs, check))
 
 
-def _install_timeout_handlers(timeout_seconds):
+def _install_timeout_handlers(timeout_seconds, deferred):
+    """Make SIGTERM and the time limit raise _VerifyTimeout.
+
+    The signal handler raises it itself, or with `deferred` leaves that to the returned `check`: raising inside the
+    worker pool's code can deadlock it (see worker_pool.map_in_processes).
+    """
+    received = []
+
+    def check():
+        if received:
+            raise _VerifyTimeout(f"interrupted by signal {received[0]}")
+
     def _on_signal(signum, _frame):
         # Ignore further signals first: `timeout` signals the child and then its
         # process group, and `uv run` forwards, so a second SIGTERM is normal and
@@ -151,7 +163,9 @@ def _install_timeout_handlers(timeout_seconds):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if hasattr(signal, "SIGALRM"):
             signal.signal(signal.SIGALRM, signal.SIG_IGN)
-        raise _VerifyTimeout(f"interrupted by signal {signum}")
+        received.append(signum)
+        if not deferred:
+            check()
 
     prev_term = signal.getsignal(signal.SIGTERM)
     signal.signal(signal.SIGTERM, _on_signal)
@@ -160,7 +174,7 @@ def _install_timeout_handlers(timeout_seconds):
         prev_alrm = signal.getsignal(signal.SIGALRM)
         signal.signal(signal.SIGALRM, _on_signal)
         signal.setitimer(signal.ITIMER_REAL, float(timeout_seconds))
-    return prev_term, prev_alrm
+    return prev_term, prev_alrm, check
 
 
 def _restore_timeout_handlers(prev_term, prev_alrm, timeout_seconds):
@@ -208,9 +222,10 @@ def main(argv=None):
     kw = {} if args.all else {"require_current_version": True}
     failed = 0
     done, current = 0, ids[0]
-    prev_term, prev_alrm = _install_timeout_handlers(args.timeout_seconds)
+    jobs = min(jobs, len(ids))
+    prev_term, prev_alrm, check = _install_timeout_handlers(args.timeout_seconds, deferred=jobs > 1)
     try:
-        for n, (sid, res) in enumerate(_receipts(root, ids, jobs, circuits, **kw), 1):
+        for n, (sid, res) in enumerate(_receipts(root, ids, jobs, circuits, check, **kw), 1):
             done, current = n, ids[min(n, len(ids) - 1)]  # the one a timeout from here on interrupts
             if args.out_dir:
                 out = pathlib.Path(args.out_dir)
