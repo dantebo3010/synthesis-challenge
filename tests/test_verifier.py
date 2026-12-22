@@ -1253,3 +1253,67 @@ def test_every_baseline_tag_is_in_the_vocabulary():
     for d in BASELINE_DIRS:
         tags = json.loads((d / "submission.json").read_text())["method"]["tags"]
         assert set(tags) <= set(SUITE["method_tags"]), d.name
+
+
+# --- properties, against references written independently of the code ---
+
+def _longest_t_chain(gates):
+    """T-depth from its meaning: the most T gates on any chain of gates, each sharing a qubit with the next."""
+    best = []
+    for i, (name, qs) in enumerate(gates):
+        before = [best[j] for j in range(i) if set(gates[j][1]) & set(qs)]
+        best.append(max(before, default=0) + (name in ("T", "Tdg")))
+    return max(best, default=0)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_t_depth_is_the_longest_t_chain(seed):
+    import random
+    rng = random.Random(seed)
+    n = rng.randint(1, 5)
+    gates = []
+    for _ in range(rng.randint(0, 60)):
+        if n > 1 and rng.random() < 0.35:
+            gates.append((rng.choice(("CNOT", "CZ")), tuple(rng.sample(range(n), 2))))
+        else:
+            gates.append((rng.choice(("H", "S", "X", "T", "T", "Tdg")), (rng.randrange(n),)))
+    assert verify.count_resources(n, 0, gates)["t_depth"] == _longest_t_chain(gates)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_replay_agrees_with_the_written_rules_on_random_boards(seed):
+    import random
+    rng = random.Random(seed)
+
+    def points(prefix, count):
+        return [{"submission_id": f"{prefix}{i}", "passed": True, "task_role": "scored",
+                 "resources": {"t_count": rng.randint(80, 120), "t_depth": rng.randint(80, 120),
+                               "ancillas": rng.randint(0, 2)}} for i in range(count)]
+
+    def vec(e):
+        return tuple(e["resources"][k] for k in ("t_count", "t_depth", "ancillas"))
+
+    def at_least_as_good(a, b):
+        return a[0] <= b[0] and a[1] <= b[1] and a[2] <= b[2]
+
+    def clears(new, old):  # the 5% rule in integers: 20 new <= 19 old, 20 new <= 21 old
+        cut_t = 20 * new[0] <= 19 * old[0] and 20 * new[1] <= 21 * old[1]
+        cut_d = 20 * new[1] <= 19 * old[1] and 20 * new[0] <= 21 * old[0]
+        return old[2] <= new[2] and (cut_t or cut_d)
+
+    base, merged = points("b", rng.randint(1, 3)), points("e", 12)
+    levels, _ = frontier.replay(base, merged, "0.05")
+    everyone = [vec(e) for e in base + merged]
+    earlier, bar_points = [vec(e) for e in base], [vec(e) for e in base]
+    for e in merged:
+        v, got = vec(e), levels[e["submission_id"]]
+        advancing = not any(at_least_as_good(o, v) for o in earlier)
+        # The significance frontier is the Pareto frontier of these points: a beaten one no longer counts.
+        witnesses = [o for o in bar_points if not any(at_least_as_good(w, o) and w != o for w in bar_points)]
+        significant = advancing and any(clears(v, o) for o in witnesses)
+        on_frontier = not any(at_least_as_good(o, v) and o != v for o in everyone)
+        assert got["board_advancing"] == advancing
+        assert got["level"] == ("significant_record" if significant else "record" if on_frontier else "valid")
+        earlier.append(v)
+        if significant:
+            bar_points.append(v)

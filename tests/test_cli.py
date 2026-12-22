@@ -711,3 +711,37 @@ def test_preflight_points_at_pr_number_when_detection_fails_and_duplicates_fail(
     # An explicit --pr-number means the contributor already chose; no hint.
     assert synth.main(["preflight", "--author", "alice", "--base", "main", "--pr-number", "0"]) == 1
     assert hint not in capsys.readouterr().out
+
+
+def _point(sid, t, d, anc, **kw):
+    return {"submission_id": sid, "passed": True, "resources": {"t_count": t, "t_depth": d, "ancillas": anc}, **kw}
+
+
+def test_targets_agree_with_the_rules():
+    """Every corner of a `significant` box clears the bar, and one step past it does not."""
+    import frontier
+    old, fan = _point("old", 1001, 501, 0), _point("fan", 1001, 301, 2)
+    rival = _point("rival", 940, 510, 0)  # on the frontier, not on the significance frontier
+    cells = synth.targets([old, fan, rival], [old, fan], 2, "0.05")
+    assert [len(cells[k]["significant"]) for k in (0, 1, 2)] == [2, 2, 4]
+    for k, cell in cells.items():
+        for box in cell["significant"]:
+            witness = [p for p in (old, fan) if p["submission_id"] == box["witness"]]
+            t, d = box["max_t_count"], box["max_t_depth"]
+            assert box["axis"] in frontier.significance_verdict(_point("x", t, d, k), witness, "0.05")["advances_by"]
+            for worse in ((t + 1, d), (t, d + 1)):
+                got = frontier.significance_verdict(_point("x", *worse, k), witness, "0.05")["advances_by"]
+                assert box["axis"] not in got
+            assert box["sure"] == frontier.board_advancing(_point("x", t, d, k), [old, fan, rival])
+    assert not all(b["sure"] for b in cells[0]["significant"])
+
+
+def test_targets_command(capsys):
+    assert synth.main(["targets", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert [t["task_id"] for t in data["tasks"]] == [t["id"] for t in verify.load_suite()["tasks"]]
+    for t in data["tasks"]:
+        assert all(cell["advance"] for cell in t["cells"].values())
+        assert bool(t["cells"]["0"]["significant"]) == (t["role"] == "scored")
+    assert synth.main(["targets", SMOKE]) == 0
+    assert "to move the frontier" in capsys.readouterr().out
