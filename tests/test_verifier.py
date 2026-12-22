@@ -57,8 +57,9 @@ def write_submission(root, sub_id, circuit, envelope_bytes=None):
 
 
 def valid_envelope(sub_id, circuit, text):
+    track = next((t["track"] for t in SUITE["tasks"] if t["id"] == circuit["task_id"]), "molecular-evolution")
     return {"schema_version": "0.1.0", "challenge_id": "ft.block-synthesis", "challenge_version": SUITE["version"],
-            "track_id": "molecular-evolution", "task_ids": [f"{circuit['task_id']}@{SUITE['version']}"],
+            "track_id": track, "task_ids": [f"{circuit['task_id']}@{SUITE['version']}"],
             "submission_id": sub_id, "authors": ["@someone"],
             "method": {"name": "second-order Trotter", "tags": ["trotter-product"]},
             "artifact": {"kind": "synthesis-circuit", "path": "circuit.txt",
