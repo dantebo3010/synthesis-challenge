@@ -70,6 +70,11 @@ def parse(text):
     return meta, m.group(2), []
 
 
+def task_ids(meta):
+    """The task ids the `task:` value names: one id, or several separated by commas."""
+    return [t for t in (part.strip() for part in (meta or {}).get("task", "").split(",")) if t]
+
+
 def author_login(meta):
     """The GitHub login the `author:` value names, lowercased, or None if absent or malformed."""
     if not meta or "author" not in meta:

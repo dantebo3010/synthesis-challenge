@@ -45,6 +45,11 @@ verify/frontmatter.py, the same parser the site uses, which refuses a repeated
 or case-variant key (`author:` then `Author:`), so the handle checked here is
 the handle the board shows.
 
+A fieldnote is a file fieldnotes/YYYY-MM-DD-<slug>.md: the site reads nothing
+else, so any other new path under fieldnotes/ is refused rather than silently
+left off the board. The ids in a changed fieldnote's `task:` line must be tasks
+of suite/suite.json.
+
 Only files CHANGED by the PR are checked: Markdown under `notes/` and
 `fieldnotes/`. Either directory may be absent, in which case there is nothing
 to check there. `--all` sweeps every committed notes/ and fieldnotes/ file
@@ -67,6 +72,7 @@ python3 before any environment is installed.
 import argparse
 import hashlib
 import fnmatch
+import json
 import os
 import re
 import subprocess
@@ -121,6 +127,7 @@ TOPDIRS = (
     "cli/",
     "site/",
     "starter/",
+    "recipes/",
     "scripts/",
     ".agents/",
     ".githooks/",
@@ -183,6 +190,8 @@ NOTE_ID = re.compile(r"^notes/([a-z0-9-]+)\.md$")
 
 # Fieldnotes the site does not render as notes: they describe the directory.
 FIELDNOTE_INDEXES = {"fieldnotes/README.md", "fieldnotes/TEMPLATE.md"}
+# The same names pr-checks.yml treats as data.
+FIELDNOTE_NAME = re.compile(r"fieldnotes/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9-]*\.md")
 
 # The templates are scaffolding by definition: they carry the placeholders
 # and instruction comments that every real note must not.
@@ -448,6 +457,32 @@ def write_report(problems, nfiles, path):
         f.write("\n".join(lines) + "\n")
 
 
+def misnamed_fieldnotes(base, root):
+    """Paths under fieldnotes/ the site would not read, or None if git failed.
+
+    With a `base`, only those the PR adds, so a stray file can still be removed
+    or renamed; with None, every committed one.
+    """
+    args = (["ls-files", "-z"] if base is None else
+            ["diff", "-z", "--name-only", "--no-renames", "--diff-filter=A", f"{base}...HEAD"])
+    try:
+        out = subprocess.check_output(["git", *args, "--", "fieldnotes/"], cwd=root, text=True,
+                                      stderr=subprocess.PIPE)
+    except Exception as e:
+        print(f"could not list fieldnotes/: {e}; failing closed")
+        return None
+    return [f for f in out.split("\0") if f and f not in FIELDNOTE_INDEXES and not FIELDNOTE_NAME.fullmatch(f)]
+
+
+def suite_task_ids(root):
+    """The task ids of the tree's suite.json, or None if it has no readable one."""
+    try:
+        with open(os.path.join(root, "suite", "suite.json"), encoding="utf-8") as f:
+            return {t["id"] for t in json.load(f)["tasks"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def touched_fieldnotes(base, root):
     """(merge base, [fieldnotes/*.md paths this PR adds, modifies, deletes or retypes]), or None if git failed.
 
@@ -653,6 +688,13 @@ def main(argv):
             return 1
 
     problems = []
+    if args.files is None:
+        misnamed = misnamed_fieldnotes(None if args.all else args.base, root)
+        if misnamed is None:
+            return 1
+        for rel in misnamed:
+            _add_problem(problems, (rel, "not a fieldnote filename", "expected fieldnotes/YYYY-MM-DD-<slug>.md"))
+    known_tasks = suite_task_ids(root)
     # On a pull request, the allow-list also covers every added line and every
     # commit message: provenance headers, documents and submission data are
     # where a reference to a private repository is most likely to slip in.
@@ -667,7 +709,16 @@ def main(argv):
         with open(path, encoding="utf-8") as f:
             text = f.read()
         if rel.startswith("fieldnotes/") and rel not in FIELDNOTE_INDEXES:
-            check_fieldnote_frontmatter(rel, text, problems)
+            meta = check_fieldnote_frontmatter(rel, text, problems)
+            # Not in the sweep: a merged note may name a task the suite has since retired.
+            if not args.all:
+                for tid in frontmatter.task_ids(meta):
+                    if known_tasks is None:
+                        _add_problem(problems, (rel, "cannot check the fieldnote's task",
+                                                "suite/suite.json is missing or unreadable"))
+                        break
+                    if tid not in known_tasks:
+                        _add_problem(problems, (rel, "fieldnote names an unknown task", tid))
         note_id = None
         m = NOTE_ID.match(rel)
         if m and rel not in NOTE_INDEXES:

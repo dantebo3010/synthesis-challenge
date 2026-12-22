@@ -85,7 +85,7 @@ uv run --frozen pytest -q
 
 A submission pull request adds exactly one new `submissions/<id>/` directory (plus an optional matching `notes/<id>.md` write-up) and touches nothing else; an entry is never edited or deleted after merge, and a correction is a new submission. Its author must be listed in `authors`. Dated research notes on attempts, including abandoned approaches, go in `fieldnotes/` in their own pull request. CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
 
-- scope: one new submission (plus optional `notes/<id>.md`), and never submission data together with trusted code;
+- scope: one new submission (plus optional `notes/<id>.md`), and never submission data together with trusted code, except a maintainer changing the suite together with its baselines;
 - authorship: GitHub handles only, the PR author listed, no model or tool named as an author (declare AI help in `provenance.agent_model`), follow-up `notes/<id>.md` PRs restricted to `<id>`'s authors, and baselines only from maintainers;
 - duplicates: no circuit byte-identical to one on `main` or in another open pull request;
 - size and content: plain text only, under the per-file caps (32 KiB for notes);
@@ -106,6 +106,7 @@ It then verifies each added submission with the base branch's verifier and suite
 | `starter/` | minimal end-to-end starter script and quickstart guide |
 | `baselines/` | the script that tunes and rebuilds the baselines |
 | `submissions/` | every entry, baselines included |
+| `recipes/` | scripts that rebuild some entries byte for byte, checked by the tests |
 | `calibration/` | the cap calibration script |
 | `tests/` | verifier, hostile-input, frontier, check, baseline and site tests |
 

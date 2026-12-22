@@ -11,9 +11,9 @@ import json
 from fractions import Fraction
 
 from site_charts import running_best_svg
-from site_data import BADGE_INFO, best
-from site_render import REPO, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, page_footer, \
-    page_hero, safe_url
+from site_data import BADGE_INFO, best, frontmatter
+from site_render import REPO, SITE_NAME, SITE_URL, authors_compact, authors_html, draft_banner, head, json_for_html, \
+    md_to_html, page_footer, page_hero, safe_url
 
 LEVEL_TEXT = {"invalid": "invalid", "valid": "valid", "record": "record", "significant_record": "significant record"}
 
@@ -123,6 +123,28 @@ TAG_FILTER_SCRIPT = (
 )
 
 
+def dataset_markup(board):
+    """schema.org Dataset markup for the board: what it is, its licence and its exports."""
+    formats = (("leaderboard.json", "application/json"), ("leaderboard.csv", "text/csv"),
+               ("stats.json", "application/json"))
+    data = {
+        "@context": "https://schema.org",
+        "@type": "Dataset",
+        "name": SITE_NAME,
+        "description": "A verified leaderboard of fault-tolerant Clifford+T circuits for Hamiltonian evolution, "
+                       "ranked per task on T-count, T-depth and ancillas.",
+        "url": SITE_URL + "/",
+        "version": board["suite"]["version"],
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "isAccessibleForFree": True,
+        "creator": {"@type": "Organization", "name": "Unitary Foundation", "url": "https://unitary.foundation"},
+        "keywords": ["fault-tolerant quantum computing", "Clifford+T synthesis", "Hamiltonian simulation"],
+        "distribution": [{"@type": "DataDownload", "encodingFormat": mime, "contentUrl": f"{SITE_URL}/{name}"}
+                         for name, mime in formats],
+    }
+    return f"<script type='application/ld+json'>{json_for_html(data)}</script>"
+
+
 def home_page(board):
     suite = board["suite"]
     status = suite.get("status")
@@ -130,6 +152,7 @@ def home_page(board):
                "a Clifford+T circuit, checked by a static verifier to &epsilon; = 10<sup>&minus;3</sup> and ranked on "
                "its task's Pareto frontier of T-count, T-depth and ancillas.", status, "")
     P.append("<main class=wrap>")
+    P.append(dataset_markup(board))
     for track, desc in suite["tracks"].items():
         P.append(f"<h2>{esc(track)}</h2><p>{esc(desc)}</p><div class=taskgrid>")
         for tid, tb in board["tasks"].items():
@@ -277,7 +300,9 @@ def entry_page(board, sid):
         P.append(f"<h2>Write-up</h2><div class=note>{md_to_html(e['note_md'])}</div>")
     P.append(f"<p><a href='{REPO}/submissions/{esc(sid)}/circuit.txt'>circuit.txt</a> &middot; "
              f"<a href='{REPO}/submissions/{esc(sid)}/submission.json'>submission.json</a> &middot; "
-             f"<a href='{rel}receipts/{esc(sid)}.json'>verifier receipt</a></p>")
+             f"<a href='{rel}receipts/{esc(sid)}.json'>verifier receipt</a>"
+             + (f" &middot; <a href='{REPO}/recipes/{esc(sid)}.py'>rebuild recipe</a>" if e.get("has_recipe") else "")
+             + "</p>")
     P.append(_close(rel))
     return "\n".join(P)
 
@@ -364,8 +389,9 @@ def fieldnotes_page(board):
                 bits.append(esc(meta["date"]))
             if meta.get("author"):
                 bits.append(authors_html([meta["author"]]))
-            if meta.get("task"):
-                bits.append(f"<code>{esc(meta['task'])}</code>")
+            for tid in frontmatter.task_ids(meta):
+                code = f"<code>{esc(tid)}</code>"
+                bits.append(f"<a href='{task_href(tid)}'>{code}</a>" if tid in board["tasks"] else code)
             P.append("<article class=fieldnote>"
                      f"<h3>{esc(title)}</h3>"
                      + (f"<p class=fnmeta>{' &middot; '.join(bits)}</p>" if bits else "")

@@ -16,6 +16,17 @@ merged, and a correction is a new submission with a new id. <id> is 1-128
 characters of lowercase [a-z0-9-], starting with a letter or digit, so it is
 also a safe directory name.
 
+The one exception is a baseline change. The baselines are submissions, but
+they belong to the suite: a new or changed task needs its baselines in the same
+PR, or main is broken in between. A maintainer's PR that changes
+suite/suite.json may therefore also add, replace or remove submissions, as long
+as each one is a baseline: listed under `baselines` in the PR's suite.json, or
+listed on the base and removed by the PR. An entry that is on the base and is
+not a baseline there stays immutable, whatever the PR's suite.json says. The
+base's verifier does not know the new suite, so it judges at most the circuits
+of added baselines; the PR's own verifier judges the whole entries, in the
+required `tests` job (see verify_changed.py).
+
 A PR that changes no submission is an ordinary code PR, reviewed as code, and
 passes this check.
 
@@ -23,11 +34,16 @@ Stdlib only: it runs with plain python3 before any environment is installed.
 
 Usage:
   python3 verify/check_submission_scope.py [--root PATH] [--base origin/main]
+                                           [--author LOGIN --maintainers a,b,c]
   python3 verify/check_submission_scope.py --classify [--root PATH] [--base origin/main]
+
+Without --author (a local, offline run) a baseline change is checked for its
+shape only; CI always passes the author.
 
 Exit codes: 0 in scope (and always 0 with --classify), 1 refused or git failed.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -39,6 +55,7 @@ SUBMISSIONS_DIR = "submissions/"
 NOTES_DIR = "notes/"
 CIRCUIT_FILE = "circuit.txt"
 ENVELOPE_FILE = "submission.json"
+SUITE_FILE = "suite/suite.json"
 SUBMISSION_FILES = frozenset({CIRCUIT_FILE, ENVELOPE_FILE})
 # Copied from verify.SUBMISSION_ID_RE rather than imported: verify.py needs
 # numpy and scipy, and this check must run before they are installed.
@@ -196,6 +213,66 @@ def misplaced(files):
     return bad
 
 
+def _baseline_ids(ref, root):
+    """The ids under `baselines` in suite/suite.json at `ref`, or None if it cannot be read."""
+    try:
+        out = subprocess.check_output(["git", "show", f"{ref}:{SUITE_FILE}"], cwd=root, stderr=subprocess.PIPE)
+        ids = json.loads(out)["baselines"]
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            raise ValueError("baselines is not a list of ids")
+    except Exception as e:
+        print(f"could not read the baselines in {SUITE_FILE} at {ref}: {e}; failing closed")
+        return None
+    return set(ids)
+
+
+def _layout_problems(sub, held):
+    """Why `held` ({name: mode}) is not a well-formed submission directory: a list of lines, empty if it is."""
+    if set(held) != SUBMISSION_FILES:
+        return [f"{sub}/ must hold exactly {ENVELOPE_FILE} and {CIRCUIT_FILE}; it holds "
+                f"{', '.join(sorted(held)) or 'nothing'}"]
+    # A symlink or submodule could point the verifier outside the directory.
+    return [f"{sub}/{n} must be a regular, non-executable file (mode {REGULAR_MODE}), got {mode}"
+            for n, mode in sorted(held.items()) if mode != REGULAR_MODE]
+
+
+def check_baseline_change(submissions, base, root, author, maintainers):
+    """Judge submission changes that come with a change to suite/suite.json.
+
+    Returns None if they are not all baselines (the ordinary refusal applies),
+    else the list of problems, empty when the change is allowed.
+    """
+    # The base's list is read at the merge base, the side `base...HEAD` diffs against.
+    try:
+        merge_base = subprocess.check_output(["git", "merge-base", base, "HEAD"], cwd=root, text=True,
+                                             stderr=subprocess.PIPE).strip()
+    except Exception as e:
+        return [f"could not find the merge base with {base}: {e}"]
+    before, after = _baseline_ids(merge_base, root), _baseline_ids("HEAD", root)
+    if before is None or after is None:
+        return [f"{SUITE_FILE} is unreadable"]
+    if misplaced(submissions):
+        return None
+    ids = sorted({submission_id(f) for f in submissions})
+    if not all(i in before or i in after for i in ids):
+        return None
+    problems = []
+    if author is not None and author.lower() not in maintainers:
+        problems.append(f"only a maintainer may change baselines, and @{author} is not one")
+    for sid in ids:
+        sub = SUBMISSIONS_DIR + sid
+        old, held = _tree_entries(merge_base, sub, root), _tree_entries("HEAD", sub, root)
+        if old is None or held is None:
+            problems.append(f"{sub}/ could not be listed")
+        elif old and sid not in before:
+            problems.append(f"{sub}/ is a merged entry, not a baseline: it cannot be changed or relabelled")
+        elif sid in after:
+            problems += _layout_problems(sub, held)
+        elif held:
+            problems.append(f"{sub}/ is no longer listed under baselines, so the whole directory must go")
+    return problems
+
+
 def _print_list(title, paths):
     print(f"\n{title}")
     for f in paths:
@@ -212,6 +289,15 @@ def main(argv):
     if "--base" in argv:
         i = argv.index("--base")
         base = argv[i + 1]
+        argv = argv[:i] + argv[i + 2 :]
+    author, maintainers = None, set()
+    if "--author" in argv:
+        i = argv.index("--author")
+        author = argv[i + 1].strip().lstrip("@")
+        argv = argv[:i] + argv[i + 2 :]
+    if "--maintainers" in argv:
+        i = argv.index("--maintainers")
+        maintainers = {m.strip().lower() for m in argv[i + 1].split(",") if m.strip()}
         argv = argv[:i] + argv[i + 2 :]
 
     classify_mode = "--classify" in argv
@@ -242,10 +328,22 @@ def main(argv):
         print("submission scope ok (no submission changed)")
         return 0
 
+    if SUITE_FILE in files:
+        problems = check_baseline_change(submissions, base, root, author, maintainers)
+        if problems:
+            print("This PR changes baselines together with the suite, and the change is not allowed as it stands.")
+            _print_list("Problems:", problems)
+            return 1
+        if problems is not None:
+            ids = sorted({submission_id(f) for f in submissions})
+            print(f"submission scope ok (baselines changed with {SUITE_FILE}: {', '.join(ids)})")
+            return 0
+
     critical = [f for f in files if is_critical(f)]
     if critical:
         print("Submission PR changes both untrusted submission data and trusted code.")
         print("Split the PR: the trusted-code change is reviewed and merged on its own first.")
+        print(f"Only baselines may come with trusted code, in a maintainer's PR that changes {SUITE_FILE}.")
         _print_list("Submission changes:", submissions)
         _print_list("Trusted-code changes:", critical)
         return 1

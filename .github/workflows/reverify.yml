@@ -1,0 +1,42 @@
+name: reverify
+
+# Weekly: verify every submission again from main, without the board's receipt
+# memo. Nothing in the repository has to change for this to fail: the runner
+# image or its CPUs can. main-health.yml opens and closes the tracking issue.
+on:
+  schedule:
+    - cron: "43 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reverify
+  cancel-in-progress: false
+
+jobs:
+  reverify:
+    if: github.repository == 'unitaryfoundation/synthesis-challenge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --frozen --no-dev
+      - name: verify every submission
+        run: |
+          uv run --frozen --no-dev python verify/verify_changed.py --root . --all \
+            --out-dir "$RUNNER_TEMP/receipts"
+      # Kept so that two weeks' figures can be compared when something moves.
+      - name: keep the receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: receipts
+          path: ${{ runner.temp }}/receipts
+          if-no-files-found: warn
