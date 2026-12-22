@@ -63,13 +63,38 @@ def test_suite_budget_exceeded(tmp_path, monkeypatch):
 
 def test_tree_budget_skips_hidden_and_build_directories(tmp_path, monkeypatch):
     monkeypatch.setattr(check_size_budget, "TREE_BUDGET_BYTES", 10)
-    for d in (".git", ".venv", "__pycache__", "build"):
+    for d in (".git", ".venv", ".pytest_cache", ".ruff_cache", "__pycache__", "build"):
         (tmp_path / d).mkdir()
         (tmp_path / d / "blob").write_bytes(b"x" * 100)
     (tmp_path / "README.md").write_text("ok\n")
     assert check_size_budget.audit(str(tmp_path), quiet=True) == 0
     (tmp_path / "big.txt").write_bytes(b"x" * 100)
     assert check_size_budget.audit(str(tmp_path), quiet=True) == 1
+
+
+def test_tree_budget_counts_tracked_hidden_directories(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_size_budget, "TREE_BUDGET_BYTES", 50)
+    for d in (".github", ".githooks", ".data"):
+        sub = tmp_path / d
+        sub.mkdir()
+        (sub / "payload.txt").write_bytes(b"x" * 60)
+        assert check_size_budget.audit(str(tmp_path), quiet=True) == 1
+        (sub / "payload.txt").unlink()
+
+
+def test_size_budget_does_not_dereference_symlinks(tmp_path, monkeypatch):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    big = outside / "huge.bin"
+    big.write_bytes(b"x" * 10_000)
+    tree = tmp_path / "tree"
+    (tree / "submissions" / "x").mkdir(parents=True)
+    (tree / "link.txt").symlink_to(big)
+    (tree / "submissions" / "x" / "other.txt").symlink_to(big)
+    (tree / "dirlink").symlink_to(outside)
+    monkeypatch.setattr(check_size_budget, "TREE_BUDGET_BYTES", 1000)
+    monkeypatch.setattr(check_size_budget, "MAX_OTHER_FILE_BYTES", 1000)
+    assert check_size_budget.audit(str(tree), quiet=True) == 0
 
 
 def test_caps_match_the_verifier():

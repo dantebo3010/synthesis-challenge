@@ -42,6 +42,43 @@ def test_diagnosis_captures_verifier_fail_and_check_reasons():
     assert "unrelated indented noise" not in joined
 
 
+def test_diagnosis_existing_comment_handles_multiple_pages(monkeypatch):
+    import json
+
+    page1 = [{"id": i, "body": "noise", "user": {"login": "alice"}} for i in range(30)]
+    page2 = [{"id": 99, "body": f"{P.MARKER}\nold", "user": {"login": "github-actions[bot]"}}]
+    seen = []
+
+    def fake_gh(*args, input_text=None):
+        seen.append(args)
+        assert "--paginate" in args and "--slurp" in args
+        return json.dumps([page1, page2])
+
+    monkeypatch.setattr(P, "gh", fake_gh)
+    assert P.existing_comment("o/r", 7) == 99
+    assert len(seen) == 1
+
+
+def test_diagnosis_skips_stale_same_repo_run(monkeypatch):
+    import json
+
+    monkeypatch.setenv("REPO", "o/r")
+    monkeypatch.setenv("HEAD_SHA", "oldsha00")
+    monkeypatch.setenv("RUN_ID", "123")
+    monkeypatch.setenv("CONCLUSION", "failure")
+    monkeypatch.setenv("PULL_REQUESTS_JSON", json.dumps([{"number": 7}]))
+    calls = []
+
+    def fake_gh(*args, input_text=None):
+        calls.append(args)
+        assert args == ("api", "repos/o/r/pulls/7")
+        return json.dumps({"head": {"sha": "newsha11"}})
+
+    monkeypatch.setattr(P, "gh", fake_gh)
+    assert P.main() == 0
+    assert len(calls) == 1
+
+
 def test_diagnosis_find_pr_same_repo_run_uses_the_event():
     def no_gh(*args, input_text=None):
         raise AssertionError("no API call expected")
