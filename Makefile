@@ -35,7 +35,7 @@ preflight:
 			if git remote get-url "$$r" >/dev/null 2>&1; then git fetch -q "$$r" "$$b"; fi ;; \
 		esac; \
 	fi; \
-	$(PY) cli/synth.py preflight --author $(AUTHOR) --base "$$base" $(if $(PR),--pr-number $(PR),)
+	$(PY) cli/synth.py preflight --author $(AUTHOR) --base "$$base" $(if $(filter command line,$(origin PR)),$(if $(PR),--pr-number $(PR),),)
 
 hooks:
 	$(PY) cli/synth.py hooks

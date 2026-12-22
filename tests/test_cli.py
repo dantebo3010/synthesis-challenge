@@ -1,6 +1,7 @@
 """The synth CLI: it writes a submission the verifier and the format check accept, and refuses bad ids."""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -532,7 +533,8 @@ def test_preflight_pr_number_flag_and_auto_detection(tmp_path, monkeypatch, caps
 
     seen_pr_check_args = []
     seen_gh_calls = []
-    gh_reply = {"returncode": 0, "stdout": json.dumps({"number": 58, "state": "OPEN"})}
+    gh_reply = {"returncode": 0, "stdout": json.dumps(
+        {"number": 58, "state": "OPEN", "url": f"https://github.com/{synth.REPO}/pull/58"})}
 
     class _FakeProc:
         def __init__(self, rc=0, stdout=""):
@@ -615,3 +617,97 @@ def test_make_preflight_forwards_pr_number(tmp_path):
     assert proc2.returncode == 0
     assert "--pr-number" not in proc2.stdout
 
+    # PR from the environment (as some CI systems export) is not forwarded; only the command line counts.
+    proc3 = subprocess.run(["make", "-s", "preflight", "AUTHOR=alice", "BASE=main", "PY=" + sys.executable],
+                           cwd=tmp_path, capture_output=True, text=True, timeout=60, env={**os.environ, "PR": "7"})
+    assert proc3.returncode == 0
+    assert "--pr-number" not in proc3.stdout
+
+
+
+def _gh_pr_view_stub(monkeypatch, reply=None, exc=None):
+    """Replace subprocess.run for `gh pr view`; return the list of (cmd, kwargs) calls seen."""
+    calls = []
+
+    class _Proc:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, *a, **kw):
+        calls.append((cmd, kw))
+        if exc is not None:
+            raise exc
+        proc = _Proc()
+        proc.stdout = json.dumps(reply)
+        return proc
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return calls
+
+
+def test_detect_open_pr_number_runs_gh_in_the_repo_root_with_a_timeout(tmp_path, monkeypatch):
+    url = f"https://github.com/{synth.REPO}/pull/58"
+    calls = _gh_pr_view_stub(monkeypatch, {"number": 58, "state": "OPEN", "url": url})
+    assert synth._detect_open_pr_number(tmp_path) == 58
+    (cmd, kw), = calls
+    assert cmd[:3] == ["gh", "pr", "view"] and "url" in cmd[-1].split(",")
+    assert kw["cwd"] == str(tmp_path)
+    assert kw["stdin"] is subprocess.DEVNULL
+    assert kw["timeout"] and kw["timeout"] > 0
+
+
+@pytest.mark.parametrize("reply", [
+    {"number": True, "state": "OPEN", "url": f"https://github.com/{synth.REPO}/pull/1"},
+    {"number": 58, "state": "OPEN"},
+    {"number": 58, "state": "OPEN", "url": None},
+    {"number": 58, "state": "OPEN", "url": "https://github.com/someone/synthesis-challenge/pull/58"},
+    {"number": 58, "state": "OPEN", "url": f"https://github.com/{synth.REPO}-fork/pull/58"},
+    {"number": 58, "state": "OPEN", "url": f"https://github.com/{synth.REPO}/pull/59"},
+    {"number": 58, "state": "OPEN", "url": f"https://example.com/{synth.REPO}/pull/58"},
+])
+def test_detect_open_pr_number_rejects_bools_and_other_repositories(tmp_path, monkeypatch, reply):
+    _gh_pr_view_stub(monkeypatch, reply)
+    assert synth._detect_open_pr_number(tmp_path) == 0
+
+
+def test_detect_open_pr_number_treats_a_timeout_as_not_detected(tmp_path, monkeypatch):
+    _gh_pr_view_stub(monkeypatch, exc=subprocess.TimeoutExpired(["gh"], 10))
+    assert synth._detect_open_pr_number(tmp_path) == 0
+
+
+def test_preflight_points_at_pr_number_when_detection_fails_and_duplicates_fail(tmp_path, monkeypatch, capsys):
+    import run_pr_checks
+
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    monkeypatch.setattr(synth, "ROOT", tmp_path)
+    monkeypatch.setattr(synth, "_detect_open_pr_number", lambda root: 0)
+    orig_run = subprocess.run
+
+    class _Proc:
+        returncode = 0
+        stdout = stderr = ""
+
+    monkeypatch.setattr(subprocess, "run",
+                        lambda cmd, *a, **kw: orig_run(cmd, *a, **kw) if cmd[:2] == ["git", "-C"] else _Proc())
+    summary = {"duplicates": "ok"}
+
+    def fake_checks(argv):
+        print("\nRepository checks:")
+        print(f"  duplicates  {summary['duplicates']}")
+        return 0 if summary["duplicates"] == "ok" else 1
+
+    monkeypatch.setattr(run_pr_checks, "main", fake_checks)
+    hint = "rerun with PR=<N> (make) or --pr-number <N>"
+
+    assert synth.main(["preflight", "--author", "alice", "--base", "main"]) == 0
+    assert hint not in capsys.readouterr().out
+
+    summary["duplicates"] = "FAILED (exit 1)"
+    assert synth.main(["preflight", "--author", "alice", "--base", "main"]) == 1
+    out = capsys.readouterr().out
+    assert "duplicates  FAILED" in out and hint in out
+
+    # An explicit --pr-number means the contributor already chose; no hint.
+    assert synth.main(["preflight", "--author", "alice", "--base", "main", "--pr-number", "0"]) == 1
+    assert hint not in capsys.readouterr().out

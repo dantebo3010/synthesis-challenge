@@ -21,6 +21,7 @@ check) and `.githooks/pre-push` (offline preflight).
 """
 
 import argparse
+import contextlib
 import json
 import pathlib
 import subprocess
@@ -481,14 +482,23 @@ def _uncommitted_submissions(root):
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
 
+_GH_TIMEOUT_SECONDS = 10
+
+
 def _detect_open_pr_number(root):
-    """Return the open PR number for the current branch via `gh`, or 0 if none is found."""
+    """Return the open PR number for the current branch via `gh`, or 0 if none is found.
+
+    The number is trusted only when the PR's URL is on this repository (REPO): a clone whose
+    `gh` resolves to a fork, or any other repository, must not lend its PR number to the
+    duplicate check. A `gh` that fails, prompts or stalls past the timeout counts as "not detected".
+    """
     try:
         proc = subprocess.run(
-            ["gh", "pr", "view", "--json", "number,state"],
+            ["gh", "pr", "view", "--json", "number,state,url"],
             cwd=str(root), capture_output=True, text=True, check=False,
+            stdin=subprocess.DEVNULL, timeout=_GH_TIMEOUT_SECONDS,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return 0
     if proc.returncode != 0:
         return 0
@@ -499,7 +509,34 @@ def _detect_open_pr_number(root):
     if not isinstance(data, dict) or data.get("state") != "OPEN":
         return 0
     num = data.get("number")
-    return num if isinstance(num, int) and not isinstance(num, bool) and num > 0 else 0
+    if not (isinstance(num, int) and not isinstance(num, bool) and num > 0):
+        return 0
+    url = data.get("url")
+    if not isinstance(url, str) or url != f"https://github.com/{REPO}/pull/{num}":
+        return 0
+    return num
+
+
+class _Tee:
+    """Pass writes through to `stream` while keeping a copy, to read the check summary afterwards."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.parts = []
+
+    def write(self, text):
+        self.parts.append(text)
+        return self.stream.write(text)
+
+    def flush(self):
+        self.stream.flush()
+
+    def getvalue(self):
+        return "".join(self.parts)
+
+
+def _duplicates_failed(summary):
+    return any(line.split()[:2] == ["duplicates", "FAILED"] for line in summary.splitlines())
 
 
 def cmd_preflight(args):
@@ -513,11 +550,14 @@ def cmd_preflight(args):
         return 1
     base = args.base or default_base_ref(ROOT)
     pr_number = args.pr_number
+    detected_none = False
     if pr_number is None:
         if not args.offline:
             pr_number = _detect_open_pr_number(ROOT)
             if pr_number > 0:
                 print(f"preflight: excluding open PR #{pr_number} from duplicate check")
+            else:
+                detected_none = True
         else:
             pr_number = 0
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as body:
@@ -525,8 +565,13 @@ def cmd_preflight(args):
     try:
         code = 0
         if not args.offline:
-            code = run_pr_checks.main(["--root", str(ROOT), "--base", base, "--author", args.author.lstrip("@"),
-                                       "--pr-number", str(pr_number), "--repo", REPO, "--body-file", body.name])
+            tee = _Tee(sys.stdout)
+            with contextlib.redirect_stdout(tee):
+                code = run_pr_checks.main(["--root", str(ROOT), "--base", base, "--author", args.author.lstrip("@"),
+                                           "--pr-number", str(pr_number), "--repo", REPO, "--body-file", body.name])
+            if detected_none and _duplicates_failed(tee.getvalue()):
+                print("preflight: no open PR of this repository was found for this branch; if the duplicate above is "
+                      "your own open PR, rerun with PR=<N> (make) or --pr-number <N>")
         else:
             for name, script, extra in run_pr_checks.plan(argparse.Namespace(
                     root=str(ROOT), base=base, author=args.author.lstrip("@") or "unknown", pr_number=pr_number,
