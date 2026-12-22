@@ -59,10 +59,10 @@ jobs:
               exit 0 ;;
           esac
           files=$(git diff --name-only --no-renames "$base_rev"...HEAD)
-          if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(submissions|notes)/'; then
+          if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(submissions/|notes/[a-z0-9][a-z0-9-]*\.md$|fieldnotes/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9-]*\.md$)'; then
             echo "data_only=true" >> "$GITHUB_OUTPUT"
             echo "trusted_changed=false" >> "$GITHUB_OUTPUT"
-            echo "Submission-only PR: skipping Python self-tests (verified by the trusted checks job)." >> "$GITHUB_STEP_SUMMARY"
+            echo "Data-only PR (submissions, entry notes, or dated fieldnotes): skipping Python self-tests (verified by the trusted checks job)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo "data_only=false" >> "$GITHUB_OUTPUT"

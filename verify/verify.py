@@ -821,6 +821,12 @@ def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, 
     want_task = f"{circuit['task_id']}@{env_version}"
     if env.get("task_ids") != [want_task]:
         return f"task_ids must be [{want_task!r}], the task this circuit names at suite version {env_version!r}"
+    suite_task = next((t for t in suite.get("tasks", []) if t.get("id") == circuit["task_id"]), None)
+    if suite_task is None:
+        return f"unknown task {circuit['task_id']!r}"
+    want_track = suite_task["track"]
+    if env.get("track_id") != want_track:
+        return f"track_id {env.get('track_id')!r} must match the task's track {want_track!r}"
     method = env.get("method")
     vocab = suite.get("method_tags", {})
     if not isinstance(method, dict) or not isinstance(method.get("name"), str) or not method["name"].strip():
