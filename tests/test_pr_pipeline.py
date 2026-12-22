@@ -574,6 +574,75 @@ def test_a_parallel_sweep_reports_its_timeout_as_a_sweep(pr_tree, capsys):
     assert "TIMEOUT  parallel sweep, 2 of 2 not reported" in capsys.readouterr().out
 
 
+SIGNAL_IN_POOL = """
+import signal, sys, time
+from concurrent.futures import ProcessPoolExecutor
+
+verify_dir, root, where = sys.argv[1:]
+sys.path.insert(0, verify_dir)
+
+class SignalWhileHeld:
+    def __init__(self, lock):
+        self.lock, self.sent = lock, False
+    def __enter__(self):
+        self.lock.acquire()
+        if not self.sent:
+            self.sent = True
+            signal.raise_signal(signal.SIGTERM)
+    def __exit__(self, *exc):
+        self.lock.release()
+
+class SignalWhenCollected:
+    def __del__(self):
+        signal.raise_signal(signal.SIGTERM)
+
+def never_done(_directory):
+    time.sleep(600)
+
+def submit(pool, *args, real=ProcessPoolExecutor.submit, seen=[]):
+    if not seen:
+        seen.append(1)
+        if where == "lock":
+            pool._executor_manager_thread_wakeup._lock = SignalWhileHeld(pool._executor_manager_thread_wakeup._lock)
+        else:
+            SignalWhenCollected()
+    return real(pool, *args)
+
+if __name__ == "__main__":
+    import verify, verify_changed
+    ProcessPoolExecutor.submit = submit
+    verify.verify_submission_dir = never_done
+    sys.exit(verify_changed.main(["--root", root, "--all", "--jobs", "2"]))
+"""
+
+
+@pytest.mark.parametrize("where", ["lock", "callback"])
+def test_a_signal_inside_the_pool_code_still_ends_a_parallel_sweep(where, tmp_path):
+    """Raised there, the timeout would leave a pool lock held (shutdown hangs) or be discarded (the sweep goes on)."""
+    import os
+    import signal
+
+    for sid in ("entry-a", "entry-b"):
+        (tmp_path / "submissions" / sid).mkdir(parents=True)
+    script, log = tmp_path / "sweep.py", tmp_path / "log"
+    script.write_text(SIGNAL_IN_POOL)
+    with log.open("w") as f:  # a file: workers left by a hung sweep would hold a pipe open
+        p = subprocess.Popen([sys.executable, str(script), str(ROOT / "verify"), str(tmp_path), where],
+                             stdout=f, stderr=f, start_new_session=True)
+        try:
+            rc = p.wait(timeout=180)
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"the sweep hung: {log.read_text()}")
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # nothing left of it
+            p.wait()
+    assert rc == verify_changed.TIMEOUT_EXIT_CODE, log.read_text()
+    assert "TIMEOUT  parallel sweep, 2 of 2 not reported" in log.read_text()
+
+
 def test_the_scope_check_is_told_the_author_and_the_maintainers():
     """Without an author it checks a baseline change for its shape alone, so anyone's would pass."""
     args = argparse.Namespace(root="r", base="b", author="mallory", pr_number="1", repo="o/r", body_file="f")
