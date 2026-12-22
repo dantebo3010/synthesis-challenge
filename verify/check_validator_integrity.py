@@ -25,6 +25,7 @@ import glob
 import hashlib
 import json
 import os
+import pathlib
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,22 +51,54 @@ TRUSTED = (
 )
 
 # Everything under .github/ (workflows in either extension, local actions,
-# CODEOWNERS, templates), everything under verify/ (the verifier, the
-# frontier, every repository check and any data they read) and everything
-# under site/ (the board builder, which ranks entries on main), schemas/ (the
-# vendored envelope schema and its pin) and .githooks/ (the hooks contributors
-# install), recursively.
-TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "site/**")
+# CODEOWNERS, templates), .githooks/ (the hooks contributors install),
+# calibration/ (the cap calibration script invoked by calibrate-caps.yml),
+# schemas/ (the vendored envelope schema and its pin), verify/ (the verifier,
+# the frontier, every repository check and any data they read) and site/ (the
+# board builder, which ranks entries on main), recursively.
+TRUSTED_GLOBS = (".github/**", ".githooks/**", "calibration/**", "schemas/**", "verify/**", "site/**")
 # Never pinned: the manifest itself, and caches.
 UNTRACKED = ("verify/validator_manifest.json",)
 UNTRACKED_PARTS = ("__pycache__",)
+
+
+def _is_safe_relpath(fn):
+    """True iff `fn` is a normalized relative POSIX path without traversal or special separators."""
+    if not isinstance(fn, str) or not fn or "\0" in fn or "\\" in fn:
+        return False
+    if fn.startswith("/") or fn.endswith("/"):
+        return False
+    return all(part not in ("", ".", "..") for part in fn.split("/"))
+
+
+def _has_symlink_component(root, fn):
+    """True iff `fn` or any of its parent directories under `root` is a symlink."""
+    cur = pathlib.Path(root)
+    for part in fn.split("/"):
+        cur = cur / part
+        if cur.is_symlink():
+            return True
+    return False
+
+
+def _safe_regular_file(root, fn):
+    """True iff `root/fn` is a regular file inside `root` with no symlink component."""
+    if not _is_safe_relpath(fn) or _has_symlink_component(root, fn):
+        return False
+    cur = pathlib.Path(root, *fn.split("/"))
+    if not cur.is_file():
+        return False
+    try:
+        return cur.resolve().is_relative_to(pathlib.Path(root).resolve())
+    except OSError:
+        return False
 
 
 def trusted_files(root=_ROOT):
     files = list(TRUSTED)
     for pattern in TRUSTED_GLOBS:
         for path in sorted(glob.glob(os.path.join(root, pattern), recursive=True, include_hidden=True)):
-            if not os.path.isfile(path):
+            if not os.path.isfile(path) and not os.path.islink(path):
                 continue
             relative = os.path.relpath(path, root).replace(os.sep, "/")
             if relative in UNTRACKED or any(part in UNTRACKED_PARTS for part in relative.split("/")):
@@ -85,7 +118,7 @@ def _sha256(root, filename):
 
 
 def current_hashes(root=_ROOT):
-    return {fn: _sha256(root, fn) for fn in trusted_files(root) if os.path.isfile(os.path.join(root, fn))}
+    return {fn: _sha256(root, fn) for fn in trusted_files(root) if _safe_regular_file(root, fn)}
 
 
 def update(root=_ROOT):
@@ -151,17 +184,25 @@ def check(root=_ROOT):
         expected = tuple(dict.fromkeys(expected + base_files))
     for fn in expected:
         if fn not in cur:
-            # Removing a trusted file is never silent: it fails here, and a
-            # maintainer who wants it merges past this check deliberately.
-            drift.append(f"{fn}: missing from tree (removing a trusted file needs a maintainer's override)")
+            if _is_safe_relpath(fn) and _has_symlink_component(root, fn):
+                drift.append(f"{fn}: symlink is not allowed for a trusted file")
+            else:
+                # Removing a trusted file is never silent: it fails here, and a
+                # maintainer who wants it merges past this check deliberately.
+                drift.append(f"{fn}: missing from tree (removing a trusted file needs a maintainer's override)")
         elif fn not in pinned:
             drift.append(f"{fn}: not pinned (new trusted file)")
         elif pinned[fn] != cur[fn]:
             drift.append(f"{fn}: changed (pinned {pinned[fn][:12]}..., now {cur[fn][:12]}...)")
     stale = [fn for fn in pinned if fn not in expected]
     for fn in stale:
-        path = os.path.join(root, fn)
-        if foreign and os.path.isfile(path) and _sha256(root, fn) == pinned[fn]:
+        if not _is_safe_relpath(fn):
+            drift.append(f"{fn!r}: invalid manifest path (must be a normalized repo-relative POSIX path)")
+            continue
+        if _has_symlink_component(root, fn):
+            drift.append(f"{fn}: symlink is not allowed in the manifest")
+            continue
+        if foreign and _safe_regular_file(root, fn) and _sha256(root, fn) == pinned[fn]:
             notes.append(f"{fn}: added to the trusted list by this change")
         else:
             drift.append(f"{fn}: pinned but no longer in the trusted list")

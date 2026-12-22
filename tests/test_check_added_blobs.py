@@ -245,3 +245,16 @@ def test_notes_and_fieldnotes_have_a_32kib_cap(tmp_path, capsys):
     assert "notes/too-big.md" in out and "for a note" in out
     assert "fieldnotes/2026-04-01-huge.md" in out and "for a note" in out
 
+
+def test_behind_main_branch_does_not_check_files_added_only_on_base(tmp_path, capsys):
+    repo = _repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "pr")
+    _commit(repo, {"notes/clean.md": 100})
+    # Advance base with a file that would fail if two-dot diff inspected it.
+    _git(repo, "checkout", "-q", "base")
+    _commit(repo, {"notes/on-base.zip": 10, "notes/huge-on-base.txt": 5000})
+    _git(repo, "checkout", "-q", "pr")
+    assert _main(repo, "--max-bytes", "2000") == 0
+    assert "added blobs ok (1 added or modified file(s)" in capsys.readouterr().out
+
+
