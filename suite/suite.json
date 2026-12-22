@@ -136,6 +136,7 @@
   "baseline-hubbard-1x4-8q-term-ordered",
   "baseline-hubbard-2x2-8q-commuting-groups",
   "baseline-hubbard-2x2-8q-term-ordered",
+  "baseline-hubbard-chain-suzuki4-even-odd-hopping",
   "baseline-lih-8q-ancilla-fanout",
   "baseline-lih-8q-commuting-groups"
  ],

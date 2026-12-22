@@ -22,7 +22,8 @@ SUITE = json.loads((SUITE_DIR / "suite.json").read_text())
 SMOKE = hostile.SMOKE
 BASELINE_DIRS = sorted(d for d in (ROOT / "submissions").glob("*/")
                        if (d / "submission.json").is_file()
-                       and json.loads((d / "submission.json").read_text()).get("baseline") is True)
+                       and json.loads((d / "submission.json").read_text()).get("baseline") is True
+                       and (d / "circuit.txt").is_file())  # family baselines: tests/test_family_baselines.py
 needs_baselines = pytest.mark.skipif(not BASELINE_DIRS, reason="no baseline submissions committed")
 
 

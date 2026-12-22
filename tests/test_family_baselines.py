@@ -11,6 +11,8 @@ sys.path[:0] = [str(ROOT / d) for d in ("verify", "baselines")]
 import baselines  # noqa: E402
 import verify  # noqa: E402
 
+SUITE = verify.load_suite()
+COMMITTED = sorted(d for d in (ROOT / "submissions").glob("baseline-*/") if not (d / verify.CIRCUIT_FILE).exists())
 FID = "lattice-evolution.hubbard-chain-t0.97-eps1e-3"
 
 
@@ -73,3 +75,20 @@ def test_the_tuner_tries_more_steps_when_no_precision_fits_at_the_fewest(monkeyp
     lines = []
     best = baselines.tune_suzuki(task, baselines.GridSynth(), 4, "even-odd-hopping", log=lines.append)
     assert best is not None and best[2] > 3 and "steps=3: no precision passes" in lines[0]
+
+
+def test_every_family_baseline_names_a_family_and_is_listed():
+    named = {json.loads((d / verify.ENVELOPE_FILE).read_text())["family_id"] for d in COMMITTED}
+    assert named and named <= {f["id"] for f in SUITE["families"]}
+    assert {d.name for d in COMMITTED} <= set(SUITE["baselines"])
+
+
+@pytest.mark.parametrize("d", COMMITTED, ids=lambda d: d.name)
+def test_a_committed_family_baseline_verifies_with_headroom(d):
+    env = json.loads((d / verify.ENVELOPE_FILE).read_text())
+    r = verify.verify_submission_dir(d)
+    assert r["passed"] and r["baseline"], r["reason"]
+    assert set(env["method"]["tags"]) <= set(SUITE["method_tags"])
+    assert env["recipe"]["max_error_over_epsilon"] == baselines.MAX_ERROR_OVER_EPSILON
+    for m in r["members"].values():
+        assert m["error"]["achieved_error"] <= baselines.MAX_ERROR_OVER_EPSILON * SUITE["epsilon"]
