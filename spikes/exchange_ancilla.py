@@ -34,7 +34,7 @@ def bond(a, b, angle, rz, k=None):
         core = side_by_side([rz(angle, a), rz(angle, b)])
         core += [["CNOT", a, b]] + rz(-angle, b) + [["CNOT", a, b]]
     else:
-        # The three together are 1 - 4 |11><11|: Rz(-4 angle / 2) on the AND, up to a global phase.
+        # The three together are 1 - 4 |11><11|: Rz(2 angle) on the AND, up to a global phase.
         both = hw.logical_and(a, b, k)
         core = both + rz(2 * angle, k) + inverse(both)
     return frame + core + inverse(frame)

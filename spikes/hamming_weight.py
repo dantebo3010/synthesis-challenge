@@ -1,7 +1,7 @@
 """Hamming-weight phasing on the frontier Hubbard circuits: three equal rotations become two, for one ancilla.
 
-    uv run --frozen --group dev python spikes/hamming_weight.py 1x4 [--ancillas 3] [--out gates.json]
-    uv run --frozen --group dev python spikes/hamming_weight.py 2x2 [--ancillas 4] [--out gates.json]
+    uv run --frozen --group dev python spikes/hamming_weight.py 1x4 [--seconds 60] [--seed 0] [--out gates.json]
+    uv run --frozen --group dev python spikes/hamming_weight.py 2x2 [--seconds 60] [--seed 0] [--out gates.json]
 
 For bits a, b, c with a + b + c = s + 2k, Rz(x) on each of a, b and c equals
 Rz(x) on s and Rz(2x) on k (Kivlichan et al., arXiv:1902.10673). One full
@@ -11,7 +11,8 @@ measurement. The rotation it saves costs 30 to 50 T.
 
 The script reads a merged circuit, replaces three of the four equal rotations in
 each layer, reuses the merged words for x, and chooses new words for 2x
-by the exact error of the whole circuit.
+by the exact error of the whole circuit. It then builds the circuit with 1, 2, ... ancillas, up to the
+task's cap.
 """
 
 import argparse
