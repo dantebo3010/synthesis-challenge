@@ -824,6 +824,24 @@ def tune_suzuki(task, synth, order, grouping, log=print):
             trotter[steps] = _unitary_error(n, gates, U), sum(isinstance(g[0], verify.Rz) for g in gates)
         return trotter[steps][0] <= limit
 
+    if verify.task_gate_set(task) == verify.CLIFFORD_RZ:
+        steps = _least_steps(exact)
+        if steps is None:
+            return None
+        c = build_suzuki_circuit(task, ExactRz(), order=order, grouping=grouping, steps=steps)
+        try:
+            verify.validate_circuit_structure(c, task, suite)
+        except ValueError as e:
+            log(f"    steps={steps}: {e}")
+            return None
+        r = verify.verify_circuit(c, task=task, U_tgt=U)
+        if not _tunes(r, task):
+            raise RuntimeError(f"{task['id']}: the verifier disagrees with the tuner: {r['reason']}")
+        res = r["resources"]
+        log(f"    steps={steps}: R={res['rotation_count']} D={res['rotation_depth']} "
+            f"trotter/eps={trotter[steps][0] / task['epsilon']:.3f}")
+        return c, r, steps, None
+
     best, worse, steps = None, 0, _least_steps(exact)
     while steps is not None and worse < 2:
         exact(steps)
@@ -869,17 +887,23 @@ def family_baseline_id(family, order, grouping):
     return f"baseline-{family['id'].split('.', 1)[1].split('-t')[0]}-suzuki{order}-{grouping}"
 
 
+def _family_synth(family):
+    gate_set = verify.task_gate_set(family["members"][0]["task"])
+    return (ExactRz() if gate_set == verify.CLIFFORD_RZ else GridSynth()), gate_set
+
+
 def _family_circuit(task, synth, recipe, label):
     m = recipe["members"][label]
     return build_suzuki_circuit(task, synth, order=recipe["order"], grouping=recipe["grouping"], steps=m["steps"],
-                                precision=m["rotation_precision"])
+                                precision=m.get("rotation_precision"))
 
 
 def family_submission(family, suite, recipe, circuits, *, source_repository, source_revision):
     """{file name: text} of a family baseline."""
     sid = family_baseline_id(family, recipe["order"], recipe["grouping"])
     texts = {layout.member_file(m["label"]): verify.dumps_circuit(
-        m["task_id"], circuits[m["label"]]["n_qubits"], circuits[m["label"]]["gates"]) for m in family["members"]}
+        m["task_id"], circuits[m["label"]]["n_qubits"], circuits[m["label"]]["gates"],
+        verify.task_gate_set(m["task"])) for m in family["members"]}
     env = {
         "schema_version": "0.1.0", "challenge_id": verify.CHALLENGE_ID, "challenge_version": suite["version"],
         "track_id": family["track"], "family_id": family["id"],
@@ -910,7 +934,9 @@ def family_from_recipes(family_id, paths, source_revision, out=SUBMISSIONS):
     same time. A formula with a member missing is reported and not written.
     """
     suite = verify.load_suite()
-    family, synth, tuned = verify.load_family(suite, family_id), GridSynth(), {}
+    family = verify.load_family(suite, family_id)
+    synth, gate_set = _family_synth(family)
+    tuned = {}
     for path in paths:
         for line in pathlib.Path(path).read_text().splitlines():
             if line.startswith("RECIPE "):
@@ -924,7 +950,8 @@ def family_from_recipes(family_id, paths, source_revision, out=SUBMISSIONS):
             continue
         recipe = {"script": "baselines/baselines.py", "order": order, "grouping": grouping,
                   "members": {m["label"]: members[m["label"]] for m in family["members"]},
-                  "pygridsynth": version("pygridsynth"), "max_error_over_epsilon": MAX_ERROR_OVER_EPSILON}
+                  **({"pygridsynth": version("pygridsynth")} if gate_set == verify.CLIFFORD_T else {}),
+                  "max_error_over_epsilon": MAX_ERROR_OVER_EPSILON}
         circuits = {m["label"]: _family_circuit(m["task"], synth, recipe, m["label"]) for m in family["members"]}
         _write_family(family, suite, recipe, circuits, source_revision, out)
 
@@ -932,11 +959,13 @@ def family_from_recipes(family_id, paths, source_revision, out=SUBMISSIONS):
 def run_family(family_id, orders, groupings, source_revision, members=None, out=SUBMISSIONS):
     """Tune one family. With `members`, only those are tuned and nothing is written, to try a member on its own."""
     suite = verify.load_suite()
-    family, synth = verify.load_family(suite, family_id), GridSynth()
+    family = verify.load_family(suite, family_id)
+    synth, gate_set = _family_synth(family)
     for order in orders:
         for grouping in groupings or FAMILY_GROUPINGS[family["model"]]:
             recipe = {"script": "baselines/baselines.py", "order": order, "grouping": grouping, "members": {},
-                      "pygridsynth": version("pygridsynth"), "max_error_over_epsilon": MAX_ERROR_OVER_EPSILON}
+                      **({"pygridsynth": version("pygridsynth")} if gate_set == verify.CLIFFORD_T else {}),
+                      "max_error_over_epsilon": MAX_ERROR_OVER_EPSILON}
             circuits = {}
             for m in family["members"]:
                 if members and m["label"] not in members:
@@ -947,7 +976,8 @@ def run_family(family_id, orders, groupings, source_revision, members=None, out=
                     print(f"  {m['label']}: no passing configuration within the caps, so no baseline of this kind")
                     break
                 circuits[m["label"]] = best[0]
-                recipe["members"][m["label"]] = {"steps": best[2], "rotation_precision": best[3]}
+                recipe["members"][m["label"]] = {"steps": best[2],
+                                                 **({"rotation_precision": best[3]} if best[3] is not None else {})}
             if members:
                 print("RECIPE", json.dumps({"family": family_id, "order": order, "grouping": grouping, **recipe["members"]}), flush=True)
             elif len(circuits) == len(family["members"]):
@@ -978,12 +1008,13 @@ def rebuild(ids=None, write=False):
         suite = verify.load_suite()
         accepted_versions = verify.accepted_suite_versions(suite)
         if "family_id" in env:
-            if rec["pygridsynth"] != version("pygridsynth"):
-                raise SystemExit(f"{d.name}: recorded pygridsynth {rec['pygridsynth']!r} is not installed")
             family = verify.load_family(suite, env["family_id"])
+            fam_synth, gate_set = _family_synth(family)
+            if gate_set == verify.CLIFFORD_T and rec.get("pygridsynth") != version("pygridsynth"):
+                raise SystemExit(f"{d.name}: recorded pygridsynth {rec.get('pygridsynth')!r} is not installed")
             _, files = family_submission(
                 family, {**suite, "version": env["challenge_version"]}, rec,
-                {m["label"]: _family_circuit(m["task"], synth, rec, m["label"]) for m in family["members"]},
+                {m["label"]: _family_circuit(m["task"], fam_synth, rec, m["label"]) for m in family["members"]},
                 **env["provenance"])
             same = all((d / name).read_bytes() == text.encode() for name, text in files.items())
             print(f"{d.name}: {'reproduced' if same else 'DIFFERS'}", flush=True)

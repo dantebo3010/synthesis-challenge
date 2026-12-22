@@ -55,3 +55,17 @@ def test_recipes_from_separate_runs_make_one_baseline(small_family, tmp_path, mo
     (d / verify.ENVELOPE_FILE).write_text(json.dumps(env))
     with pytest.raises(SystemExit, match="no longer reproduce"):
         baselines.rebuild([small_family])
+
+
+def test_clifford_rz_family_baseline_tunes_verifies_and_rebuilds(small_family, tmp_path, monkeypatch):
+    real_load_task = verify.load_task
+    monkeypatch.setattr(verify, "load_task", lambda tid: ({**real_load_task(tid)[0], "gate_set": verify.CLIFFORD_RZ},
+                                                          real_load_task(tid)[1]))
+    baselines.run_family(FID, [4], None, "0" * 40, out=tmp_path)
+    d = tmp_path / small_family
+    receipt = verify.verify_submission_dir(d)
+    assert receipt["passed"] and receipt["baseline"], receipt["reason"]
+    assert all("rotation_count" in m["resources"] and "t_count" not in m["resources"]
+               for m in receipt["members"].values())
+    monkeypatch.setattr(baselines, "SUBMISSIONS", tmp_path)
+    baselines.rebuild([small_family])
