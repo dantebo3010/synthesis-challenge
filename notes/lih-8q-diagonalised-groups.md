@@ -26,4 +26,4 @@ T-count 17,156, T-depth 4,088, no ancillas, verified error 9.69e-4. Against `sub
 
 The T-depth gain comes from the parallel sets. The control fan-out of the earlier entries spreads gadgets over copies of the control, but each gadget still runs its own CNOT tree. The small T-count saving comes from a looser precision than that entry's 1.68e-5, which the verified error allowed.
 
-The trade costs Clifford gates, which the board does not score. The circuit has 1,377 CNOTs, against 1,028 in `submissions/lih-8q-diagonal-center-error-budget/` and 1,034 in `submissions/lih-8q-diagonal-center-error-budget-fanout/`, about 34% more. The extra CNOTs are the diagonalising Cliffords between sets. The paper aims at fewer CNOTs, and this entry spends CNOTs to buy T-depth.
+The trade costs Clifford gates, which the board does not score. The circuit has 1,377 CNOTs, against 1,028 in `submissions/lih-8q-diagonal-center-error-budget/` and 1,034 in `submissions/lih-8q-diagonal-center-error-budget-fanout/`, about 34% more. The paper aims at fewer CNOTs, and this entry spends CNOTs to buy T-depth.
