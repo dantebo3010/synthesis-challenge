@@ -49,11 +49,13 @@ def test_a_new_unpinned_check_is_caught(tmp_path, capsys):
 def test_workflows_and_suite_pins_are_trusted():
     import check_submission_scope as scope
     files = cvi.trusted_files(str(ROOT))
-    for rel in (".github/workflows/pr-checks.yml", ".github/CODEOWNERS", "suite/suite.json",
-                "suite/tasks/MANIFEST.json", "uv.lock", ".python-version", "verify/verify.py",
+    for rel in (".github/workflows/pr-checks.yml", ".github/CODEOWNERS", "calibration/calibrate_caps.py",
+                "suite/suite.json", "suite/tasks/MANIFEST.json", "uv.lock", ".python-version", "verify/verify.py",
                 "verify/run_pr_checks.py", "schemas/submission.schema.json", "schemas/PINS.json"):
         assert rel in files
     assert scope.is_critical(".python-version")
+    assert scope.is_critical("calibration/calibrate_caps.py")
+    assert scope.classify(["calibration/calibrate_caps.py"]) == (1, ["calibration/calibrate_caps.py"])
     for rel in ("verify/envelope_schema.py", "schemas/submission.schema.json", "schemas/PINS.json"):
         assert rel in verify.VERIFIER_FILES
 
@@ -257,8 +259,85 @@ def test_the_checks_job_runs_only_trusted_code():
     assert "for attempt in 1 2" in job and "124" in job
     tests_job = text.split("\n  tests:\n", 1)[1].split("\n  checks:\n", 1)[0]
     assert "data_only=true" in tests_job and "verify/verify_changed.py --root . --all" in tests_job
-    # A submission PR that also carries its notes/<id>.md write-up is still data only.
-    assert "grep -qvE '^(submissions|notes)/'" in tests_job
+    assert "grep -qvE " in tests_job
+
+
+@pytest.mark.parametrize("files,expected_data_only", [
+    (["submissions/my-entry/circuit.txt", "submissions/my-entry/submission.json"], True),
+    (["submissions/my-entry/circuit.txt", "submissions/my-entry/submission.json", "notes/my-entry.md"], True),
+    (["notes/my-entry.md"], True),
+    (["notes/TEMPLATE.md"], False),
+    (["notes/README.md"], False),
+    (["fieldnotes/2026-12-21-hubbard-rate-classes-by-magnitude.md"], True),
+    (["fieldnotes/TEMPLATE.md"], False),
+    (["fieldnotes/README.md"], False),
+    (["fieldnotes/undated.md"], False),
+    (["submissions/my-entry/circuit.txt", "verify/verify.py"], False),
+])
+def test_pr_checks_data_only_path_filter(files, expected_data_only):
+    import re
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    tests_job = text.split("\n  tests:\n", 1)[1].split("\n  checks:\n", 1)[0]
+    m = re.search(r"grep -qvE '([^']+)'", tests_job)
+    assert m is not None
+    pattern = m.group(1)
+    # Matches the workflow's `! printf '%s\n' "$files" | grep -qvE '<pattern>'`.
+    proc = subprocess.run(
+        ["grep", "-qvE", pattern],
+        input="\n".join(files) + "\n",
+        capture_output=True, text=True, check=False,
+    )
+    is_data_only = proc.returncode != 0
+    assert is_data_only is expected_data_only
+
+
+def test_validator_integrity_rejects_out_of_tree_and_symlink_manifest_keys(tmp_path, capsys):
+    import hashlib
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret\n")
+    outside_sha = hashlib.sha256(outside.read_bytes()).hexdigest()
+
+    root = _copy_trusted(tmp_path / "submitted")
+    manifest_path = root / "verify" / "validator_manifest.json"
+    base_manifest = json.loads(manifest_path.read_text())
+
+    # 1. Absolute path, parent traversal, backslashes, NUL bytes, and '.' components are rejected.
+    for bad_key in (str(outside), "../outside.txt", "verify/../outside.txt", "./verify/verify.py",
+                    "verify\\verify.py", "verify/x\x00y"):
+        m = {**base_manifest, "files": {**base_manifest["files"], bad_key: outside_sha}}
+        manifest_path.write_text(json.dumps(m))
+        capsys.readouterr()
+        assert cvi.check(str(root)) == 1
+        assert "invalid manifest path" in capsys.readouterr().out
+
+    # 2. Symlink inside --root pointing outside or inside the tree is rejected.
+    (root / "escape-link.txt").symlink_to(outside)
+    m = {**base_manifest, "files": {**base_manifest["files"], "escape-link.txt": outside_sha}}
+    manifest_path.write_text(json.dumps(m))
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert "symlink" in capsys.readouterr().out
+    (root / "escape-link.txt").unlink()
+
+    (root / "local-target.txt").write_text("hi\n")
+    local_sha = hashlib.sha256(b"hi\n").hexdigest()
+    (root / "local-link.txt").symlink_to("local-target.txt")
+    m = {**base_manifest, "files": {**base_manifest["files"], "local-link.txt": local_sha}}
+    manifest_path.write_text(json.dumps(m))
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert "symlink" in capsys.readouterr().out
+    (root / "local-link.txt").unlink()
+    (root / "local-target.txt").unlink()
+
+    # 3. Replacing a trusted file itself with a symlink is also rejected.
+    manifest_path.write_text(json.dumps(base_manifest))
+    target_file = root / "verify" / "check_prose.py"
+    target_file.unlink()
+    target_file.symlink_to(outside)
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert "symlink" in capsys.readouterr().out
 
 
 def test_the_merge_queue_runs_both_required_jobs():
