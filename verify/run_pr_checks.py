@@ -39,7 +39,9 @@ def plan(args):
     root, base = args.root, args.base
     owners = ",".join(maintainers(HERE.parent / ".github" / "CODEOWNERS"))
     return [
-        ("submission scope", "check_submission_scope.py", ["--root", root, "--base", base]),
+        # An empty author (only the offline preflight) checks a baseline change for its shape alone.
+        ("submission scope", "check_submission_scope.py", ["--root", root, "--base", base, "--maintainers", owners,
+                                                           *(["--author", args.author] if args.author else [])]),
         ("authorship", "check_authorship.py", ["--root", root, "--base", base, "--author", args.author,
                                                "--maintainers", owners]),
         ("duplicates", "check_pr_duplicates.py", ["--root", root, "--base", base, "--repo", args.repo,
@@ -62,6 +64,8 @@ def main(argv=None):
     ap.add_argument("--repo", required=True)
     ap.add_argument("--body-file", required=True)
     args = ap.parse_args(argv)
+    if not args.author.strip():
+        ap.error("--author must name the pull request's author")
     results = []
     for name, script, extra in plan(args):
         path = HERE / script

@@ -665,3 +665,22 @@ def test_resolve_ref_on_the_repository_bib_still_resolves_by_surname():
     assert site_refs.resolve_ref("Childs, Maslov, Nam, Ross, Su") == "childs2018toward"
     assert site_refs.resolve_ref("O'Malley, Babbush") == "omalley2016scalable"
     assert site_refs.resolve_ref("van") is None
+
+
+def test_the_home_page_carries_dataset_markup_naming_real_exports(built):
+    import re
+    out, _ = built
+    text = (out / "index.html").read_text()
+    data = json.loads(re.search(r"<script type='application/ld\+json'>(.+?)</script>", text)[1])
+    assert data["@type"] == "Dataset" and data["version"] == verify.load_suite()["version"]
+    for d in data["distribution"]:
+        assert (out / d["contentUrl"].rsplit("/", 1)[1]).is_file()
+
+
+def test_a_fieldnote_links_each_of_its_tasks():
+    import site_pages
+    board = {"suite": {"status": "frozen"}, "tasks": {"t.one": {}},
+             "fieldnotes": [{"slug": "s", "meta": {"task": "t.one, <b>"}, "body": "x"}]}
+    page = site_pages.fieldnotes_page(board)
+    assert "<a href='tasks/t.one.html'><code>t.one</code></a>" in page
+    assert "<code>&lt;b&gt;</code>" in page and "tasks/<b>" not in page

@@ -4,13 +4,13 @@ Dated exploratory notes on failed, abandoned, or negative synthesis attempts. Fi
 
 ## Format and rules
 
-- **Filename:** by convention `fieldnotes/YYYY-MM-DD-<slug>.md` with a lowercase ASCII slug. The checks do not enforce the filename. Submit fieldnotes in their own pull request, separate from any submission under `submissions/<id>/`.
+- **Filename:** `fieldnotes/YYYY-MM-DD-<slug>.md`, directly in this directory, with a slug of lowercase `[a-z0-9-]`. The prose check refuses any other new file here, because the board would not show it. Submit fieldnotes in their own pull request, separate from any submission under `submissions/<id>/`.
 - **Size and encoding:** regular UTF-8 file, up to 32 KiB.
 - **YAML frontmatter (`verify/frontmatter.py`):**
   - Start the file with a block delimited by `---` lines.
   - Every non-blank line must be `key: value` with a lowercase key (`[a-z][a-z0-9_-]*`) at column 0, and no key may appear more than once in any letter case.
   - Required: `author: "@<your-github-login>"`, matching the GitHub account that opens the pull request.
-  - Recommended: `title`, `date` (by convention `YYYY-MM-DD`; the format is not checked), and `task` (the target task id from `suite/suite.json`).
+  - Recommended: `title`, `date` (by convention `YYYY-MM-DD`; the format is not checked), and `task` (the target task id from `suite/suite.json`, or several separated by commas; leave it out for a note about the whole suite). The prose check refuses an id that is not in the suite.
 - **Order on the page:** newest first, sorted by the frontmatter `date` value compared as text, then by filename. The date in the filename does not set the order, so give `date` in `YYYY-MM-DD` form for it to sort correctly.
 - **Ownership:** only the author credited in a fieldnote's `author:` line may later modify or delete it, and the `author:` line may not change.
 - **Rendered Markdown subset:** headings (`#`–`####`), paragraphs, bullet lists, **bold**, inline code, fenced code blocks, and `https://` or `http://` links (rendered by `site/site_render.py`). Anything else is shown as literal text: numbered lists, italics, tables, block quotes, level-5 headings, and relative links are not rendered, and images are not embedded.

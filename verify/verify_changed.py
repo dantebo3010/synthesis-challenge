@@ -5,7 +5,18 @@ at the submitted tree, so the verifier, the suite and the caps that judge a
 submission are the base branch's, never the pull request's.
 
     python verify/verify_changed.py --root ../submitted --base origin/main [--out-dir DIR]
-    python verify/verify_changed.py --root . --all [--out-dir DIR]
+    python verify/verify_changed.py --root . --all [--jobs N] [--out-dir DIR]
+
+A baseline that the change adds is not yet listed in the base branch's suite,
+so its submission.json cannot be judged here. Its circuit is, if the base branch
+knows the task; if not, the baseline is reported as deferred. Either way the
+required `tests` job verifies the whole entry with --all under the change's own
+suite, and check_submission_scope.py admits it only from a maintainer.
+
+An added entry that an existing one matches or beats on every ranked figure
+is valid, so it passes, with a warning. That covers a re-submission of a known
+circuit with its gates reordered, padded or its ancillas relabelled: none of
+these can improve on the original without moving the frontier.
 
 Exit codes:
   0    every selected submission passes, or none was added
@@ -17,12 +28,15 @@ Receipts go to --out-dir as <id>.receipt.json.
 
 import argparse
 import json
+import os
 import pathlib
 import signal
 import subprocess
 import sys
 
+import frontier
 import verify
+import worker_pool
 
 TIMEOUT_EXIT_CODE = 124
 
@@ -54,6 +68,66 @@ def all_submission_ids(root):
             raise ValueError(f"a file directly in submissions/ belongs to no submission: {p.name!r}")
         ids.append(p.name)
     return ids
+
+
+def deferred_baselines(root, ids):
+    """The ids among `ids` that the submitted suite.json lists as baselines and this checkout's does not."""
+    try:
+        listed = json.loads((pathlib.Path(root) / "suite" / "suite.json").read_text(encoding="utf-8"))["baselines"]
+        new = {i for i in listed if isinstance(i, str)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()  # no readable suite in the change: nothing is deferred, everything is verified
+    return (new - set(verify.load_suite()["baselines"])) & set(ids)
+
+
+def known_task_circuit(directory):
+    """(circuit, sha256) of a submission whose task this checkout knows, or None if it cannot tell."""
+    raw = verify._read_regular(pathlib.Path(directory) / verify.CIRCUIT_FILE, verify.MAX_CIRCUIT_BYTES,
+                               verify.CIRCUIT_FILE)
+    if isinstance(raw, str):
+        return None
+    try:
+        circuit = verify.parse_circuit_text(raw)
+        verify.load_task(circuit["task_id"])
+    except ValueError:
+        return None
+    return circuit, verify.sha256_bytes(raw)
+
+
+def matched_or_beaten_by(receipt, submissions_dir):
+    """Ids of the other entries in `submissions_dir` at least as good as `receipt` on every ranked figure."""
+    task, _ = verify.load_task(receipt["task_id"])
+    suite, mine, found = verify.load_suite(), frontier.vector(receipt), []
+    for path in sorted(pathlib.Path(submissions_dir).glob(f"*/{verify.CIRCUIT_FILE}")):
+        if path.parent.name == receipt["submission_id"]:
+            continue
+        try:
+            circuit = verify.parse_circuit_text(path.read_bytes())
+            if circuit["task_id"] != task["id"]:
+                continue
+            resources = verify.count_resources(*verify.validate_circuit_structure(circuit, task, suite))
+        except (OSError, ValueError):
+            continue  # not an entry this verifier accepts, so nothing to compare with
+        if frontier.weakly_dominates(frontier.vector({"resources": resources}), mine):
+            found.append(path.parent.name)
+    return found
+
+
+def _receipts(root, ids, jobs, circuits, **kw):
+    """Yield (id, receipt) in order; with more than one job, verified in parallel processes.
+
+    `circuits` maps the ids judged on their circuit alone to known_task_circuit's answer.
+    """
+    dirs = [root / "submissions" / sid for sid in ids]
+    if jobs == 1 or len(ids) == 1:
+        for sid, d in zip(ids, dirs):
+            if sid in circuits:
+                circuit, sha256 = circuits[sid]
+                yield sid, verify.verify_circuit(circuit, submission_id=sid, artifact_sha256=sha256)
+            else:
+                yield sid, verify.verify_submission_dir(d, **kw)
+        return
+    yield from zip(ids, worker_pool.map_in_processes(verify.verify_submission_dir, dirs, jobs))
 
 
 def _install_timeout_handlers(timeout_seconds):
@@ -89,10 +163,14 @@ def main(argv=None):
     ap.add_argument("--root", required=True, help="the submitted tree")
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--all", action="store_true", help="verify every submission under --root/submissions/")
+    ap.add_argument("--jobs", type=int, default=1, help="with --all: parallel processes (0 = one per CPU)")
     ap.add_argument("--out-dir", help="write each receipt here")
     ap.add_argument("--timeout-seconds", type=float, default=None,
                     help="optional wall-clock timeout; exits 124 as an infrastructure timeout")
     args = ap.parse_args(argv)
+    if args.jobs < 0 or (args.jobs != 1 and not args.all):
+        ap.error("--jobs takes 0 or more, and needs --all")
+    jobs = args.jobs or os.cpu_count() or 1
     root = pathlib.Path(args.root).resolve()
     try:
         ids = all_submission_ids(root) if args.all else added_submission_ids(root, args.base)
@@ -102,17 +180,25 @@ def main(argv=None):
     if not ids:
         print("no submission added: nothing to verify")
         return 0
+    circuits = {}
+    if not args.all:
+        for sid in sorted(deferred_baselines(root, ids)):
+            found = known_task_circuit(root / "submissions" / sid)
+            if found:
+                circuits[sid] = found
+                continue
+            print(f"defer {sid}: a new baseline whose task or circuit this checkout cannot read; "
+                  "the tests job verifies it")
+            ids.remove(sid)
+        if not ids:
+            return 0
+    kw = {} if args.all else {"require_current_version": True}
     failed = 0
-    current = None
+    done, current = 0, ids[0]
     prev_term, prev_alrm = _install_timeout_handlers(args.timeout_seconds)
     try:
-        for sid in ids:
-            current = sid
-            sub_dir = root / "submissions" / sid
-            if args.all:
-                res = verify.verify_submission_dir(sub_dir)
-            else:
-                res = verify.verify_submission_dir(sub_dir, require_current_version=True)
+        for n, (sid, res) in enumerate(_receipts(root, ids, jobs, circuits, **kw), 1):
+            done, current = n, ids[min(n, len(ids) - 1)]  # the one a timeout from here on interrupts
             if args.out_dir:
                 out = pathlib.Path(args.out_dir)
                 out.mkdir(parents=True, exist_ok=True)
@@ -120,12 +206,19 @@ def main(argv=None):
             if res["passed"]:
                 r = res["resources"]
                 print(f"ok    {sid}: T-count {r['t_count']}, T-depth {r['t_depth']}, ancillas {r['ancillas']}, "
-                      f"error {res['error']['achieved_error']:.3e} on {res['task_id']}")
+                      f"error {res['error']['achieved_error']:.3e} on {res['task_id']}"
+                      + (" (a new baseline: circuit only, the tests job checks its submission.json)"
+                         if sid in circuits else ""), flush=True)
+                better = [] if args.all or sid in circuits else matched_or_beaten_by(res, verify.ROOT / "submissions")
+                if better:
+                    print(f"::warning::{sid} is valid but would not move the frontier: {', '.join(better)} already "
+                          "match or beat it on T-count, T-depth and ancillas", flush=True)
             else:
                 failed += 1
-                print(f"FAIL  {sid}: {res['reason']}")
+                print(f"FAIL  {sid}: {res['reason']}", flush=True)
     except _VerifyTimeout as e:
-        print(f"TIMEOUT  {current or 'verifier'}: interrupted by time limit ({e}); "
+        what = current if jobs == 1 else f"parallel sweep, {len(ids) - done} of {len(ids)} not reported"
+        print(f"TIMEOUT  {what}: interrupted by time limit ({e}); "
               "infrastructure failure, not an invalid entry", flush=True)
         return TIMEOUT_EXIT_CODE
     finally:

@@ -620,3 +620,60 @@ def test_fieldnote_index_files_pass_pr_author_and_all_checks(tmp_path):
     r_all = run("--root", tmp_path, "--all")
     assert r_all.returncode == 0, r_all.stdout
 
+
+# --- fieldnote filenames and tasks ------------------------------------------------
+
+
+def _fieldnote_tree(tmp_path, files, *args):
+    def git(*a):
+        subprocess.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    (tmp_path / "suite").mkdir()
+    (tmp_path / "suite" / "suite.json").write_text('{"tasks": [{"id": "t.one"}, {"id": "t.two"}]}')
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    git("switch", "-qc", "pr")
+    for rel, text in files.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    git("add", "-A")
+    git("commit", "-qm", "change")
+    return run("--root", tmp_path, *(args or ("--base", "main")))
+
+
+NOTE = '---\nauthor: "@a"\ntask: "%s"\n---\n\nx\n'
+
+
+@pytest.mark.parametrize("rel", ["fieldnotes/undated.md", "fieldnotes/2026-12-01-Upper.md", "fieldnotes/2026-12-01-x.txt",
+                                 "fieldnotes/sub/2026-12-01-x.md", "fieldnotes/2026-12-01-.md"])
+@pytest.mark.parametrize("args", [(), ("--all",)])
+def test_a_fieldnote_the_site_would_not_show_is_refused(tmp_path, rel, args):
+    r = _fieldnote_tree(tmp_path, {rel: NOTE % "t.one"}, *args)
+    assert r.returncode == 1 and "not a fieldnote filename" in r.stdout and rel in r.stdout
+
+
+@pytest.mark.parametrize("task,bad", [("t.one", None), ("t.one, t.two", None), ("", None), ("t.one, t.three", "t.three")])
+def test_fieldnote_tasks_must_exist(tmp_path, task, bad):
+    r = _fieldnote_tree(tmp_path, {"fieldnotes/2026-12-01-x.md": NOTE % task})
+    assert r.returncode == (1 if bad else 0), r.stdout
+    assert bad is None or ("unknown task" in r.stdout and bad in r.stdout)
+
+
+def test_a_fieldnote_task_that_cannot_be_checked_is_refused(tmp_path):
+    change = {"suite/suite.json": "[]\n", "fieldnotes/2026-12-01-x.md": NOTE % "t.one"}
+    r = _fieldnote_tree(tmp_path, change)
+    assert r.returncode == 1 and "cannot check the fieldnote's task" in r.stdout
+
+
+def test_the_sweep_accepts_a_retired_task(tmp_path):
+    assert _fieldnote_tree(tmp_path, {"fieldnotes/2026-12-01-x.md": NOTE % "t.old"}, "--all").returncode == 0
+
+
+def test_the_fieldnote_name_is_the_one_the_workflow_treats_as_data():
+    import check_prose
+    root = pathlib.Path(__file__).resolve().parent.parent
+    text = (root / ".github" / "workflows" / "pr-checks.yml").read_text()
+    assert check_prose.FIELDNOTE_NAME.pattern + "$" in text

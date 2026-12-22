@@ -14,7 +14,7 @@ Most contributions are submissions: see [`SUBMIT.md`](SUBMIT.md). This file cove
   ```
 
   The manifest diff shows exactly which trusted files changed, so a reviewer sees them at a glance, and the `checks` job fails if a trusted file drifts from its pin.
-- **No mixing.** A pull request may change trusted paths or add a submission, never both.
+- **No mixing.** A pull request may change trusted paths or add a submission, never both. The one exception is a maintainer changing the suite together with its baselines; see [Adding a task](#adding-a-task).
 
 Run the tests before opening a pull request:
 
@@ -25,7 +25,7 @@ make test
 
 ## Adding a task
 
-A frozen task is never edited. Replacing one means retiring its id and adding a new task. To add one:
+A frozen task is never edited. Replacing one means adding a new task under a new id. Keep the old task in `suite/suite.json` and under `suite/tasks/` for as long as any merged entry names it: entries are immutable, and the verifier refuses one whose task it does not know. To add a task:
 
 1. **Define it in `suite/suite.json`.** Give it its track, model, qubits, whether it is controlled, its caps and its time `t`.
    - `t` must follow the spectral rule: `t = π / (λ_max − λ_min)`, rounded to two significant figures. The task id carries it (`…-t<t>-eps1e-3`).
@@ -39,12 +39,22 @@ A frozen task is never edited. Replacing one means retiring its id and adding a 
 
    It refuses a task that fails any of them.
 3. **Calibrate the caps** with `calibration/calibrate_caps.py` on the pinned `ubuntu-24.04` runner (via the `calibrate-caps` workflow, `.github/workflows/calibrate-caps.yml`), never on a workstation. The caps must let a worst-case legal circuit verify within 60 s, with about 20% margin below the measured value, since runs on the hosted image vary. The workflow fails when a draft dense-op cap does not fit, and keeps `caps.json` as a run artifact for the freeze pull request to cite; its `pinned_runner` and `runner` fields are read from the runner's environment, including the image version.
-4. **Seed the baselines** before the task opens: `uv run --frozen python baselines/baselines.py --task <id> --source-revision <commit>`. Then list the new baseline ids under `baselines` in `suite/suite.json`.
+4. **Seed the baselines** before the task opens: `uv run --frozen python baselines/baselines.py --task <id> --source-revision <commit>`. Then list the new baseline ids under `baselines` in `suite/suite.json`. The baselines go in the same pull request as the task, opened by a maintainer.
 5. **Bump the suite's minor version** (recording the prior version in `compatible_versions` in `suite/suite.json` so previously merged immutable entries stay valid), re-pin the manifest and run the tests.
+
+The scope check accepts submission changes next to a change of `suite/suite.json` when a maintainer opens the pull request and every one of them is a baseline:
+
+- a new directory whose id the pull request lists under `baselines`;
+- a changed directory whose id was already listed and still is;
+- a deleted directory whose id was listed and no longer is.
+
+A merged entry that is not a baseline stays immutable, and cannot be relabelled as one. The `checks` job runs `main`'s verifier. It verifies a new baseline's circuit if `main` already has the task, and otherwise reports the baseline as deferred. The required `tests` job verifies every entry in full, under the pull request's own suite.
 
 ## Regenerating the baselines
 
 `baselines/baselines.py` tunes each variant against the verifier, with a verified error of at most 0.98 ε. It skips a variant that another variant of the same task matches or beats. `--rebuild` checks that every committed baseline still rebuilds byte for byte from its recipe; the tests run it.
+
+Changing a baseline moves the bar every later entry is measured against, so it always comes with a suite version bump, in the same pull request and under the same rule as above.
 
 Merge a pull request that changes the baselines with a merge commit, not a squash, so the commit named in each baseline's `provenance.source_revision` stays reachable from `main`.
 
@@ -56,9 +66,24 @@ If the queue drops a pull request, `pr-diagnosis.yml` posts no comment, because 
 
 ## When main fails
 
-A pull request that adds only submission data skips the Python self-tests, so a test that depends on what is under `submissions/` can first fail on `main`. When the latest `pr-checks`, `hygiene` or `site` run on `main` fails, `.github/workflows/main-health.yml` opens one issue, "main is failing its checks", naming the commit the failures started at. It keeps the issue up to date and closes it once all three pass. Watch the repository's issues to be notified.
+A pull request that adds only submission data skips the Python self-tests, so a test that depends on what is under `submissions/` can first fail on `main`. When the latest `pr-checks`, `hygiene`, `site` or `reverify` run on `main` fails, `.github/workflows/main-health.yml` opens one issue, "main is failing its checks", naming the commit the failures started at. It keeps the issue up to date and closes it once all four pass. If someone closes it by hand while `main` still fails, the next run opens a new one. Watch the repository's issues to be notified.
+
+`.github/workflows/reverify.yml` runs weekly. It verifies every entry again without the board's receipt memo, so a change in the runner shows up as a report and not as a failed deploy, and it keeps the receipts as a run artifact. After fixing something it found, start it by hand from the Actions tab: the issue stays open until it passes. `hygiene` runs the prose check over every committed note and fieldnote on each push, so it catches a note that cites a path the push removed.
 
 A test may read the committed entries, but it must not assume who wrote them, how many there are, or which one leads a task: any of these changes when a submission merges.
+
+## Reviewing a pull request
+
+**A submission** is judged by the checks, not by the reviewer. What is left to read:
+
+- the warnings on the run: `would not move the frontier` means an existing entry matches or beats this one on every ranked figure, which is also what a padded or reordered copy of a known circuit looks like;
+- the method, its tags and the note, which nobody verifies.
+
+**A trusted change** is judged by the reviewer. Start from the diff of `verify/validator_manifest.json`, which lists every trusted file that changed. Then ask whether the change could make an entry pass, fail or rank differently. If it can, the `tests` job's sweep over all committed entries has to pass, and the pull request should say which entries move.
+
+**A baseline change** is allowed next to any edit of `suite/suite.json`, however small. A replaced baseline is judged only in the `tests` job, by the pull request's own verifier; the `checks` job then says `no submission added: nothing to verify`. So review the suite, the baselines and any change under `verify/` as one thing.
+
+**Several trusted changes** all edit the manifest, so each one conflicts with the next. Merge them one at a time. To resolve the conflict, take `main`'s manifest, merge, and re-pin; never merge the hashes by hand.
 
 ## The board
 
