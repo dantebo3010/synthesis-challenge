@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/qldpc-challenge
 #   path: verify/check_size_budget.py
 #   commit: 738f95693dc8998f7218c45760931ae613e00c85
-#   adapted: circuits/ and docs/ budgets replaced by submissions/, suite/ and whole-tree budgets; per-file caps follow verify.py; .dem rule dropped
+#   adapted: circuits/ and docs/ budgets replaced by submissions/, suite/ and whole-tree budgets; per-file caps follow verify.py; .dem rule dropped; explicit untracked-dir allow-list and lstat sizing
 """Size budget audit for the working tree.
 
 Ratchets the cost of the repository so a PR cannot silently grow it.
@@ -18,7 +18,7 @@ Checks:
      other file under submissions/ exceeds MAX_OTHER_FILE_BYTES.
   2. Total size of submissions/ does not exceed SUBMISSIONS_BUDGET_BYTES.
   3. Total size of suite/ does not exceed SUITE_BUDGET_BYTES.
-  4. Total size of the tree (hidden directories and build output excluded)
+  4. Total size of the tree (untracked tool/VCS/build directories excluded)
      does not exceed TREE_BUDGET_BYTES.
 
 The 11 baselines take about 0.8 MB, the largest circuit 0.26 MB, and the
@@ -44,14 +44,17 @@ SUBMISSIONS_BUDGET_BYTES = 100_000_000
 SUITE_BUDGET_BYTES = 10_000_000
 TREE_BUDGET_BYTES = 150_000_000
 
-# Directories that are never committed (see .gitignore); hidden directories are skipped too.
-SKIP_DIRS = {"__pycache__", "_site", "build", "receipts"}
+# Directories that are never committed (see .gitignore): tool caches, VCS metadata and build output.
+SKIP_DIRS = {".git", ".venv", ".pytest_cache", ".ruff_cache", "__pycache__", "_site", "build", "receipts"}
 
 
 def _walk(path):
-    """Yield every file under ``path``, skipping hidden and build directories."""
-    for dirpath, dirs, files in os.walk(path):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS]
+    """Yield every file under ``path``, skipping untracked tool/build directories without following symlinks."""
+    for dirpath, dirs, files in os.walk(path, followlinks=False):
+        dirs[:] = [
+            d for d in dirs
+            if d not in SKIP_DIRS and not os.path.islink(os.path.join(dirpath, d))
+        ]
         for fn in files:
             yield os.path.join(dirpath, fn)
 
@@ -62,7 +65,7 @@ def dir_size(path):
         return 0
     for full in _walk(path):
         try:
-            total += os.path.getsize(full)
+            total += os.lstat(full).st_size
         except OSError:
             pass
     return total
@@ -86,7 +89,7 @@ def audit(root, quiet=False):
     if os.path.isdir(submissions_dir):
         for full in _walk(submissions_dir):
             try:
-                sz = os.path.getsize(full)
+                sz = os.lstat(full).st_size
             except OSError:
                 continue
             cap = file_cap(os.path.basename(full))
