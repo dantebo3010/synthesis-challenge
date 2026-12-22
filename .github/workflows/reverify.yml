@@ -30,7 +30,7 @@ jobs:
       - run: uv sync --frozen --no-dev
       - name: verify every submission
         run: |
-          uv run --frozen --no-dev python verify/verify_changed.py --root . --all --jobs 0 \
+          uv run --frozen --no-dev python verify/verify_changed.py --root . --all \
             --out-dir "$RUNNER_TEMP/receipts"
       # Kept so that two weeks' figures can be compared when something moves.
       - name: keep the receipts

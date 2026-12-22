@@ -48,7 +48,7 @@ The scope check accepts submission changes next to a change of `suite/suite.json
 - a changed directory whose id was already listed and still is;
 - a deleted directory whose id was listed and no longer is.
 
-A merged entry that is not a baseline stays immutable, and cannot be relabelled as one. The `checks` job runs `main`'s verifier, which does not know the new task, so it reports a new baseline as deferred. The required `tests` job verifies it, with every other entry, under the pull request's own suite.
+A merged entry that is not a baseline stays immutable, and cannot be relabelled as one. The `checks` job runs `main`'s verifier. It verifies a new baseline's circuit if `main` already has the task, and otherwise reports the baseline as deferred. The required `tests` job verifies every entry in full, under the pull request's own suite.
 
 ## Regenerating the baselines
 
@@ -66,7 +66,7 @@ If the queue drops a pull request, `pr-diagnosis.yml` posts no comment, because 
 
 ## When main fails
 
-A pull request that adds only submission data skips the Python self-tests, so a test that depends on what is under `submissions/` can first fail on `main`. When the latest `pr-checks`, `hygiene`, `site` or `reverify` run on `main` fails, `.github/workflows/main-health.yml` opens one issue, "main is failing its checks", naming the commit the failures started at. It keeps the issue up to date and closes it once all four pass. Watch the repository's issues to be notified.
+A pull request that adds only submission data skips the Python self-tests, so a test that depends on what is under `submissions/` can first fail on `main`. When the latest `pr-checks`, `hygiene`, `site` or `reverify` run on `main` fails, `.github/workflows/main-health.yml` opens one issue, "main is failing its checks", naming the commit the failures started at. It keeps the issue up to date and closes it once all four pass. If someone closes it by hand while `main` still fails, the next run opens a new one. Watch the repository's issues to be notified.
 
 `.github/workflows/reverify.yml` runs weekly. It verifies every entry again without the board's receipt memo, so a change in the runner shows up as a report and not as a failed deploy, and it keeps the receipts as a run artifact. After fixing something it found, start it by hand from the Actions tab: the issue stays open until it passes. `hygiene` runs the prose check over every committed note and fieldnote on each push, so it catches a note that cites a path the push removed.
 
@@ -80,6 +80,8 @@ A test may read the committed entries, but it must not assume who wrote them, ho
 - the method, its tags and the note, which nobody verifies.
 
 **A trusted change** is judged by the reviewer. Start from the diff of `verify/validator_manifest.json`, which lists every trusted file that changed. Then ask whether the change could make an entry pass, fail or rank differently. If it can, the `tests` job's sweep over all committed entries has to pass, and the pull request should say which entries move.
+
+**A baseline change** is allowed next to any edit of `suite/suite.json`, however small. A replaced baseline is judged only in the `tests` job, by the pull request's own verifier; the `checks` job then says `no submission added: nothing to verify`. So review the suite, the baselines and any change under `verify/` as one thing.
 
 **Several trusted changes** all edit the manifest, so each one conflicts with the next. Merge them one at a time. To resolve the conflict, take `main`'s manifest, merge, and re-pin; never merge the hashes by hand.
 

@@ -662,6 +662,12 @@ def test_fieldnote_tasks_must_exist(tmp_path, task, bad):
     assert bad is None or ("unknown task" in r.stdout and bad in r.stdout)
 
 
+def test_a_fieldnote_task_that_cannot_be_checked_is_refused(tmp_path):
+    change = {"suite/suite.json": "[]\n", "fieldnotes/2026-12-01-x.md": NOTE % "t.one"}
+    r = _fieldnote_tree(tmp_path, change)
+    assert r.returncode == 1 and "cannot check the fieldnote's task" in r.stdout
+
+
 def test_the_sweep_accepts_a_retired_task(tmp_path):
     assert _fieldnote_tree(tmp_path, {"fieldnotes/2026-12-01-x.md": NOTE % "t.old"}, "--all").returncode == 0
 

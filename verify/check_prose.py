@@ -711,8 +711,12 @@ def main(argv):
         if rel.startswith("fieldnotes/") and rel not in FIELDNOTE_INDEXES:
             meta = check_fieldnote_frontmatter(rel, text, problems)
             # Not in the sweep: a merged note may name a task the suite has since retired.
-            if known_tasks is not None and not args.all:
+            if not args.all:
                 for tid in frontmatter.task_ids(meta):
+                    if known_tasks is None:
+                        _add_problem(problems, (rel, "cannot check the fieldnote's task",
+                                                "suite/suite.json is missing or unreadable"))
+                        break
                     if tid not in known_tasks:
                         _add_problem(problems, (rel, "fieldnote names an unknown task", tid))
         note_id = None

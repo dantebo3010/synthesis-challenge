@@ -6,7 +6,6 @@ circuit; the envelope supplies only who submitted it, the declared method and
 provenance, which the pages label as such.
 """
 
-from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 from importlib.metadata import version
@@ -23,6 +22,7 @@ sys.path.insert(0, str(ROOT / "verify"))
 import frontier  # noqa: E402
 import frontmatter  # noqa: E402  the fieldnote parser the prose check binds authors with
 import verify  # noqa: E402
+import worker_pool  # noqa: E402
 
 LEVELS = ("invalid", "valid", "record", "significant_record")
 MAX_NOTE_BYTES = 32 * 1024
@@ -312,11 +312,10 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
 
     workers = _resolve_jobs(jobs)
     if workers > 1 and len(to_verify) > 1:
-        with ProcessPoolExecutor(max_workers=min(workers, len(to_verify))) as pool:
-            for sid, receipt in pool.map(_verify_dir_worker, [str(d) for _, d in to_verify]):
-                receipts[sid] = receipt
-                if sid in cache_paths:
-                    _write_cached_receipt(cache_paths[sid], receipt)
+        for sid, receipt in worker_pool.map_in_processes(_verify_dir_worker, [str(d) for _, d in to_verify], workers):
+            receipts[sid] = receipt
+            if sid in cache_paths:
+                _write_cached_receipt(cache_paths[sid], receipt)
     else:
         for sid, d in to_verify:
             receipt = verify.verify_submission_dir(d)

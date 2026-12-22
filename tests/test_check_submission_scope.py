@@ -345,6 +345,8 @@ def test_only_a_maintainer_may_change_baselines_with_the_suite(tmp_path, capsys)
     ({**_suite("baseline-a", "x"), "submissions/baseline-a/circuit.txt": None}, "must hold exactly"),
     ({**_suite(), "submissions/baseline-a/circuit.txt": "x\n"}, "whole directory must go"),
     ({"suite/suite.json": "[]\n", **_entry("baseline-b")}, "unreadable"),
+    # A path that belongs to no submission is not a baseline.
+    ({**_suite("baseline-a", "baseline-b"), **_entry("baseline-b"), "submissions/stray.txt": "x\n"}, "both untrusted"),
     # Without a suite change, a baseline is as immutable as any entry.
     ({"submissions/baseline-a/circuit.txt": "x\n"}, "modifies or deletes"),
     ({"submissions/baseline-a/circuit.txt": "x\n", "verify/verify.py": "y\n"}, "both untrusted"),

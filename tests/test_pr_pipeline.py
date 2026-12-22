@@ -1,7 +1,9 @@
 """Tests for the trusted-checkout pipeline: validator integrity, the check runner, and verify_changed."""
 
+import argparse
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -230,7 +232,6 @@ WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
 def test_workflow_trust_boundary(path):
-    import re
     text = path.read_text()
     assert "pull_request_target" not in text
     assert re.search(r"^permissions:\n  contents: read\n", text, re.M), "default permissions must be read-only"
@@ -275,7 +276,6 @@ def test_the_checks_job_runs_only_trusted_code():
     (["submissions/my-entry/circuit.txt", "verify/verify.py"], False),
 ])
 def test_pr_checks_data_only_path_filter(files, expected_data_only):
-    import re
     text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
     tests_job = text.split("\n  tests:\n", 1)[1].split("\n  checks:\n", 1)[0]
     m = re.search(r"grep -qvE '([^']+)'", tests_job)
@@ -364,7 +364,6 @@ def test_the_merge_queue_runs_both_required_jobs():
 ])
 def test_the_queue_ref_yields_the_pr_number(ref, number):
     text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
-    import re
     cmd = re.search(r"PR_NUMBER=\$\(printf '%s' \"\$QUEUE_REF\" \| (sed .+)\)$", text, re.M).group(1)
     out = subprocess.run(["sh", "-c", cmd], input=ref, capture_output=True, text=True, check=True).stdout
     assert out.strip() == number
@@ -475,18 +474,31 @@ def test_validator_integrity_reports_a_non_object_manifest(tmp_path, capsys):
 # --- baselines with a new task, warnings and parallel sweeps ---
 
 @pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
-def test_a_new_baseline_is_deferred_and_nothing_else_is(pr_tree, capsys):
-    _add(pr_tree, "baseline-new")
+def test_only_a_baseline_this_checkout_cannot_read_is_deferred(pr_tree, capsys):
+    def new_task(d, env):
+        text = (d / "circuit.txt").read_text()
+        (d / "circuit.txt").write_text(re.sub(r"(?m)^task .*$", "task new.task", text))
+
+    def too_wrong(d, env):
+        c = verify.parse_circuit_text((d / "circuit.txt").read_bytes())
+        (d / "circuit.txt").write_text(verify.dumps_circuit(c["task_id"], c["n_qubits"], [["H", 0]]))
+
+    _add(pr_tree, "baseline-new", mutate=new_task)
+    _add(pr_tree, "baseline-known")
+    _add(pr_tree, "baseline-wrong", mutate=too_wrong)
     _add(pr_tree, "bad-entry", mutate=lambda d, env: (d / "circuit.txt").write_text("nonsense\n"))
     suite = verify.load_suite()
     (pr_tree / "suite").mkdir()
     (pr_tree / "suite" / "suite.json").write_text(
-        json.dumps({**suite, "baselines": [*suite["baselines"], "baseline-new"]}))
+        json.dumps({**suite, "baselines": [*suite["baselines"], "baseline-new", "baseline-known", "baseline-wrong"]}))
     _git(pr_tree, "add", "-A")
     _git(pr_tree, "commit", "-qm", "suite")
     assert verify_changed.main(["--root", str(pr_tree), "--base", "main"]) == 1
     out = capsys.readouterr().out
     assert "defer baseline-new" in out and "ok    baseline-new" not in out and "FAIL  bad-entry" in out
+    # The trusted verifier judges the circuit of a baseline whose task it knows.
+    assert "ok    baseline-known" in out and "circuit only" in out and "FAIL  baseline-wrong" in out
+    assert out.count("defer ") == 1
 
 
 def test_a_known_baseline_is_never_deferred(tmp_path):
@@ -531,6 +543,45 @@ def test_a_parallel_sweep_reports_the_same_verdicts_in_order(pr_tree, tmp_path, 
     assert len(list((tmp_path / "r").glob("*.receipt.json"))) == 3
 
 
+def test_workers_run_single_threaded_and_leave_the_environment_alone(monkeypatch):
+    import os
+
+    import worker_pool
+    monkeypatch.setenv("OMP_NUM_THREADS", "7")
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS", raising=False)
+    names = ["OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"]
+    assert list(worker_pool.map_in_processes(os.getenv, names, 2)) == ["1", "1", "1"]
+    assert os.environ["OMP_NUM_THREADS"] == "7" and "OPENBLAS_NUM_THREADS" not in os.environ
+
+
+def test_stopping_early_does_not_wait_for_the_workers():
+    import time
+
+    import worker_pool
+    results = worker_pool.map_in_processes(time.sleep, [0, 60, 60], 2)
+    next(results)
+    start = time.monotonic()
+    results.close()
+    assert time.monotonic() - start < 30
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_a_parallel_sweep_reports_its_timeout_as_a_sweep(pr_tree, capsys):
+    for sid in ("entry-a", "entry-b"):
+        _add(pr_tree, sid)
+    assert verify_changed.main(["--root", str(pr_tree), "--all", "--jobs", "2", "--timeout-seconds", "0.05"]) == 124
+    assert "TIMEOUT  parallel sweep, 2 of 2 not reported" in capsys.readouterr().out
+
+
+def test_the_scope_check_is_told_the_author_and_the_maintainers():
+    """Without an author it checks a baseline change for its shape alone, so anyone's would pass."""
+    args = argparse.Namespace(root="r", base="b", author="mallory", pr_number="1", repo="o/r", body_file="f")
+    [extra] = [extra for name, _, extra in run_pr_checks.plan(args) if name == "submission scope"]
+    assert extra[extra.index("--author") + 1] == "mallory"
+    owners = run_pr_checks.maintainers(ROOT / ".github" / "CODEOWNERS")
+    assert owners and extra[extra.index("--maintainers") + 1] == ",".join(owners)
+
+
 def test_the_runner_refuses_an_empty_author(capsys):
     with pytest.raises(SystemExit):
         run_pr_checks.main(["--root", "r", "--author", " ", "--pr-number", "1", "--repo", "o/r", "--body-file", "b"])
@@ -560,14 +611,31 @@ def _with_local_imports(rel):
     return seen
 
 
+def _other_invocations(code):
+    """Commands in a workflow that may run repository code other than as `python <path>.py`."""
+    run = re.findall(r"(?<![\w./-])(python3?|bash|sh|source|make)[ \t]+(\S+)", code)
+    other = [f"{cmd} {arg}" for cmd, arg in run
+             if not (cmd.startswith("python") and re.fullmatch(r"[\w/-][\w./-]*\.py", arg) and arg[0] != "-")]
+    uv = re.findall(r"\buv run((?:[ \t]+--\S+)*)[ \t]+(\S+)", code)
+    return other + [f"uv run {arg}" for _, arg in uv if arg not in ("python", "pytest")] + re.findall(
+        r"(?m)(?:^|[ \t;&|])(\.{1,2}/\S+\.(?:sh|py))\b", code)
+
+
+@pytest.mark.parametrize("command", [
+    "python3 -I cli/synth.py", "python3 -m recipes.rebuild", "bash recipes/run.sh", "sh x.sh", "make verify",
+    "./run.sh", "uv run --frozen cli/synth.py", "uv run --frozen python -m recipes.rebuild"])
+def test_other_ways_to_run_a_script_are_noticed(command):
+    assert _other_invocations(f"        run: {command}\n")
+
+
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
 def test_every_script_a_workflow_runs_is_pinned_and_critical(path):
-    import re
-
     import check_submission_scope as scope
     text = path.read_text()
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     scripts = set(re.findall(r"\bpython3? ([\w./-]+\.py)\b", code))
+    # Any other way to run a script (python -m, a python flag, a shell script, make) would escape the pattern above.
+    assert not _other_invocations(code)
     if path.name in ("pr-checks.yml", "site.yml", "reverify.yml", "hygiene.yml", "main-health.yml"):
         assert scripts, "the pattern above no longer finds this workflow's scripts"
     needed = set().union(*map(_with_local_imports, scripts)) if scripts else set()

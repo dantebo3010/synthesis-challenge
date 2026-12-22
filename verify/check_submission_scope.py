@@ -23,8 +23,9 @@ suite/suite.json may therefore also add, replace or remove submissions, as long
 as each one is a baseline: listed under `baselines` in the PR's suite.json, or
 listed on the base and removed by the PR. An entry that is on the base and is
 not a baseline there stays immutable, whatever the PR's suite.json says. The
-base's verifier does not know the new suite, so these baselines are judged by
-the PR's own verifier, in the required `tests` job (see verify_changed.py).
+base's verifier does not know the new suite, so it judges at most the circuits
+of added baselines; the PR's own verifier judges the whole entries, in the
+required `tests` job (see verify_changed.py).
 
 A PR that changes no submission is an ordinary code PR, reviewed as code, and
 passes this check.
