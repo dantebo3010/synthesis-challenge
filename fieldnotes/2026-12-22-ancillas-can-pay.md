@@ -16,8 +16,10 @@ The method tried is Hamming-weight phasing (Kivlichan et al., arXiv:1902.10673),
 
 ## Outcome
 
-- **Hubbard 2x2: ancillas cut T-count by 15%.** Verified: T-count 1,340, T-depth 345, 2 ancillas, error 9.71e-4. The best entry, `submissions/hubbard-2x2-8q-ffft-splitting-word-choice/`, has 1,568 and 314 with none. With 1 ancilla: 1,338 and 425. T-depth rises by 10%, so this would be a new point on the frontier but not a significant record, which allows 5%.
-- **Hubbard 1x4, controlled: 4%.** Verified: T-count 2,420, T-depth 589, 1 ancilla, error 9.26e-4, against 2,520 and 566 in `submissions/hubbard-1x4-8q-dst-splitting-mitm/`. Only the 16 on-site rotations come in fours, so 12 of the 34 controlled rotations can be grouped. A second search ended at 2,440. More ancillas did not help either axis.
+**Corrected on 2026-12-23.** The first version of this note gave T-count 1,340 and T-depth 345 for Hubbard 2x2, and 2,420 and 589 for Hubbard 1x4. The script had skipped the last hopping layer of the 2x2 circuit. Its search had also given every layer its own ancilla, although the built circuit reuses them. The figures for the two Hubbard tasks below come from the script at https://github.com/unitaryfoundation/synthesis-challenge/commit/7b500ea21824dca91fcd4f877e01c7587522af0e, after 15 minutes of search. The other figures are unchanged.
+
+- **Hubbard 2x2: ancillas cut T-count by 27%.** Verified: T-count 1,144, T-depth 313, 2 ancillas, error 9.73e-4. The best entry without them, `submissions/hubbard-2x2-8q-ffft-splitting-word-choice/`, has 1,568 and 314. T-depth does not rise, so this clears the 5% bar for a significant record. Two other seeds ended at 1,144 and 315, and at 1,168 and 309.
+- **Hubbard 1x4, controlled: 7.8%.** Verified: T-count 2,324, T-depth 550, 1 ancilla, error 8.78e-4, against 2,520 and 566 in `submissions/hubbard-1x4-8q-dst-splitting-mitm/`. This clears the bar too. Only the 16 on-site rotations come in fours, so 12 of the 34 controlled rotations can be grouped.
 - **LiH, controlled: probably, not built.** In its commuting groups 18 disjoint triples of independent terms share one |coefficient|, because spin and orbital symmetry repeat them. At about 56 T gates per controlled rotation in the best entry, that is up to 860 of 7,082 T gates, or 12%, before any retuning.
 - **H4: probably, not built.** 16 such triples among 184 terms. If every sweep of the best entry can use them, that is about 110 of 1,252 rotations and 7% of the T gates.
 - **Heisenberg: no.** The task allows no ancillas. That is the cap and not the physics, as the next section shows.
@@ -45,5 +47,4 @@ What follows for the Heisenberg family:
 ## What would make a retry worthwhile
 
 - Building the LiH and H4 versions. Both need the terms of a triple in one diagonalised set.
-- Lowering the T-depth of the 2x2 circuit below 330, which would make it a significant record. Its adders add 4 to each layer they touch, so the replaced layers need words about 2 T gates shorter.
 - The open Hubbard chain family was not tested. Its on-site and hopping terms also come in equal groups.
