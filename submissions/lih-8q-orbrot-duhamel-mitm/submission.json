@@ -1,0 +1,37 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3@0.1.0"
+ ],
+ "submission_id": "lih-8q-orbrot-duhamel-mitm",
+ "authors": [
+  "@FarLab"
+ ],
+ "method": {
+  "name": "Uncontrolled 3.2782-degree (2sigma, 3sigma) orbital Givens rotation (exact Clifford+T T(V)=21) eliminating 4 off-diagonal terms, Duhamel-logm effective-Hamiltonian rescaling onto the 100 surviving Pauli strings, conserved-symmetry diagonal splitting (4+3 sets, 2 terms absorbed into an adjacent off-diagonal clique), unsplit 5-clique DSATUR packing (10 GF(2)-independent sets, 17 sets and 122 controlled rotations total), 2 log2(1/eps) meet-in-the-middle V;CZ;V†;CNOT synthesis with bidirectional |1>-block coordinate descent, zero-depth control-phase overlap, and peephole optimization",
+  "tags": [
+   "commuting-groups",
+   "symmetry-reduction",
+   "term-ordering",
+   "error-budget-allocation",
+   "unitary-synthesis",
+   "peephole-optimization",
+   "search"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "b49546de1c405d9e85928696dabf7f356be8ab36893a68c5eaa623b1565368e7"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Gemini 4 Neon",
+  "agent_harness": "Google Antigravity"
+ },
+ "training_regime": "instance_specific"
+}
