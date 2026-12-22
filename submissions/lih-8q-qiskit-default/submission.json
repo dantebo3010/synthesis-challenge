@@ -1,0 +1,32 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3@0.1.0"
+ ],
+ "submission_id": "lih-8q-qiskit-default",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "Qiskit 2.6.3 with default settings on a second-order Suzuki formula, 1 step",
+  "tags": [
+   "trotter-product",
+   "peephole-optimization"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "4d8b85404995dc89c1c3ddfe144dae2a8ceadbbfdd4816e133e9635f588b3451"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "ec7be33a878719ae562c996f9eefedf7c9818117",
+  "agent_model": "Claude Opus 5.6",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "general"
+}
