@@ -49,6 +49,7 @@ REGULAR_MODE = "100644"
 CRITICAL_PREFIXES = (
     ".github/",
     ".githooks/",
+    "calibration/",  # calibrates official task caps on the pinned runner
     "schemas/",
     "site/",
     "suite/",  # frozen task data the verifier scores against

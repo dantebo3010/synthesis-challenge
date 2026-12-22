@@ -23,8 +23,8 @@ out-of-range qubits, an oversized file, an expansion bomb) and second
 spellings of a valid circuit (a non-maximal run, a misplaced run, the wrong
 operand order, a reversed CZ, an unsorted tail), each refused as not canonical.
 Envelope fixtures (ENVELOPE_DEFECTS) target submission.json beside a valid circuit:
-  wrong_submission_id, wrong_task, wrong_sha, wrong_artifact_path,
-  duplicate_key, nan_constant, not_an_object
+  wrong_submission_id, wrong_task, wrong_track, unknown_track, wrong_sha,
+  wrong_artifact_path, duplicate_key, nan_constant, not_an_object
 Dictionary fixtures for identity fields:
   object_submission_id    a submission_id that is a JSON object
   unknown_task_id         a task id the manifest does not list
@@ -177,6 +177,8 @@ HOSTILE_BYTES = {
 ENVELOPE_DEFECTS = {
     "wrong_submission_id": (lambda e: {**e, "submission_id": "someone-else"}, "directory name"),
     "wrong_task": (lambda e: {**e, "task_ids": [CONTROLLED + "@" + e["challenge_version"]]}, "task_ids"),
+    "wrong_track": (lambda e: {**e, "track_id": "lattice-evolution"}, "track_id"),
+    "unknown_track": (lambda e: {**e, "track_id": "nonexistent-track"}, "track_id"),
     "wrong_sha": (lambda e: {**e, "artifact": {**e["artifact"], "sha256": "0" * 64}}, "artifact.sha256"),
     "wrong_artifact_path": (lambda e: {**e, "artifact": {**e["artifact"], "path": "../other/circuit.txt"}},
                             "artifact must be"),
