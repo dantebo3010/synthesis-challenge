@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/qldpc-challenge
 #   path: verify/check_added_blobs.py
 #   commit: 738f95693dc8998f7218c45760931ae613e00c85
-#   adapted: .dem rule and codes/ growth caps replaced by a binary/archive refusal and per-name caps for circuit.txt and submission.json; skill-mirror symlink exception dropped
+#   adapted: .dem rule and codes/ growth caps replaced by a binary/archive refusal and per-name caps for circuit.txt and submission.json; skill-mirror symlink exception dropped; three-dot diff against base
 """Refuse the blobs a pull request must not add: any binary or archive, and any file over a size cap.
 
 A deleted file never leaves the Git history, so a blob a PR adds is carried by
@@ -70,15 +70,19 @@ BINARY_EXTENSIONS = (
 
 
 def changed_paths(base, root):
-    """Paths the tree adds, modifies, or changes the type of against ``base``.
+    """Paths the tree adds, modifies, or changes the type of relative to ``base...HEAD``.
 
-    Two-dot, so a shallow fetch of the base works. A type change (T) is a
-    regular file replaced by a symlink or a gitlink, or the reverse, so it is
-    listed with the additions and modifications.
+    Three-dot, matching the other repository checks so a branch behind ``base``
+    does not inspect unrelated files modified on ``base`` since it forked. A
+    type change (T) is a regular file replaced by a symlink or a gitlink, or
+    the reverse, so it is listed with the additions and modifications.
     """
     try:
         out = subprocess.check_output(
-            ["git", "diff", "-z", "--name-only", "--no-renames", "--diff-filter=AMT", base, "HEAD"], cwd=root, text=True
+            ["git", "diff", "-z", "--name-only", "--no-renames", "--diff-filter=AMT", f"{base}...HEAD"],
+            cwd=root,
+            text=True,
+            stderr=subprocess.PIPE,
         )
     except Exception as e:  # noqa: BLE001 - an uncomputable diff is a refusal, not a pass
         print(f"could not diff against {base}: {e}")
