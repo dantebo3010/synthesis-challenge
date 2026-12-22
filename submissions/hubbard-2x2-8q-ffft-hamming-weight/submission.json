@@ -1,0 +1,35 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.26-eps1e-3@0.1.0"
+ ],
+ "submission_id": "hubbard-2x2-8q-ffft-hamming-weight",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "Hamming-weight phasing after Kivlichan et al. (arXiv:1902.10673) applied to the rotations of hubbard-2x2-8q-ffft-splitting-word-choice by @FarLab, with a new search over the gridsynth words",
+  "tags": [
+   "hamming-weight-phasing",
+   "higher-order-product",
+   "symmetry-reduction",
+   "search",
+   "peephole-optimization"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "969ef59b4e8a826dee43b3d3da358f4e95f50b4b5d507077b4a6a6c2f2dd389d"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "7b500ea21824dca91fcd4f877e01c7587522af0e",
+  "agent_model": "Claude Opus 5.6",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "instance_specific"
+}
