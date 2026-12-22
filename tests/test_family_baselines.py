@@ -92,3 +92,17 @@ def test_a_committed_family_baseline_verifies_with_headroom(d):
     assert env["recipe"]["max_error_over_epsilon"] == baselines.MAX_ERROR_OVER_EPSILON
     for m in r["members"].values():
         assert m["error"]["achieved_error"] <= baselines.MAX_ERROR_OVER_EPSILON * SUITE["epsilon"]
+
+
+def test_clifford_rz_family_baseline_tunes_verifies_and_rebuilds(small_family, tmp_path, monkeypatch):
+    real_load_task = verify.load_task
+    monkeypatch.setattr(verify, "load_task", lambda tid: ({**real_load_task(tid)[0], "gate_set": verify.CLIFFORD_RZ},
+                                                          real_load_task(tid)[1]))
+    baselines.run_family(FID, [4], None, "0" * 40, out=tmp_path)
+    d = tmp_path / small_family
+    receipt = verify.verify_submission_dir(d)
+    assert receipt["passed"] and receipt["baseline"], receipt["reason"]
+    assert all("rotation_count" in m["resources"] and "t_count" not in m["resources"]
+               for m in receipt["members"].values())
+    monkeypatch.setattr(baselines, "SUBMISSIONS", tmp_path)
+    baselines.rebuild([small_family])

@@ -755,7 +755,8 @@ def simulate_isometry(n_qubits: int, n_tgt: int, gates):
             np.take(S.view(row).reshape(-1), inv, out=buf.view(row).reshape(-1))
             S, buf = buf, S
             kk = k[inv] & 7
-            angle = angle[inv]
+            if angle_dirty:
+                angle = angle[inv]
         else:
             kk = k & 7
         if phase_dirty and kk.any():
