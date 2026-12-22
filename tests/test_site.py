@@ -268,6 +268,9 @@ def test_tag_filter_badges_regime_notes_and_fieldnotes(tmp_path, smoke_circuit, 
     assert "data-tags='trotter-product'" in task_html
     assert "class='badge'" in task_html
 
+    assert "data-attr='data-regime'" in task_html and "data-tag='general'" in task_html
+    assert "data-regime='general'" in task_html and "data-tag='instance_specific'" not in task_html
+
     # Entry page: badges, self-reported training_regime, escaped write-up
     entry_html = (out / "entries" / "alpha-entry.html").read_text()
     assert "<h2>Verified badges</h2>" in entry_html

@@ -47,7 +47,9 @@ The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `s
 
 ## Scope
 
-The board measures unitary, ancilla-light compilation of product-formula-sized circuits. Measurement, feed-forward, catalysis and mixed-unitary (probabilistic) synthesis are outside the gate set, and qubitization or LCU methods do not fit under the 12-qubit cap. Error is measured on the full qubit space, a deliberate worst case: a method that is exact only in the physical particle-number sector gets no credit for that. Receipts also report Toffoli-equivalents, T-count / 4 (the measurement-assisted Toffoli cost; a unitary Toffoli costs 7 T), and a logical space-time volume, total qubits × T-count / 4 (not qubits × depth); neither is ranked.
+v0.1 ranks circuits for six specific small instances. It does not show how a method scales: a circuit can win by using a property of one small instance that larger members of its family lack. [`fieldnotes/`](fieldnotes/) has a dated note on where this happens.
+
+The board measures unitary, ancilla-light compilation of product-formula-sized circuits. Measurement, feed-forward, catalysis and mixed-unitary (probabilistic) synthesis are outside the gate set, and qubitization or LCU methods do not fit under the 12-qubit cap. Error is measured on the full qubit space, a deliberate worst case: a method that is exact only in the physical particle-number sector gets no credit for that. Receipts also report Toffoli-equivalents, T-count / 4 (the measurement-assisted Toffoli cost; a unitary Toffoli costs 7 T), and a logical space-time volume, total qubits × T-count / 4 (not qubits × depth). They also report the two-qubit gate count and depth, and Pauli layers: the layers of commuting π/8 rotations left when every Clifford is pulled to the end ([arXiv:1808.02892](https://arxiv.org/abs/1808.02892)), which assumes measurement and feed-forward. None of these is ranked.
 
 ## A submission
 

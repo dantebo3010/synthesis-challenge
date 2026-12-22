@@ -9,7 +9,8 @@ from xml.sax.saxutils import escape
 
 from site_render import REPO_ROOT, SITE_NAME, SITE_URL
 
-AXES = ("t_count", "t_depth", "ancillas", "cnot_count", "clifford_count", "total_gates")
+AXES = ("t_count", "t_depth", "ancillas", "cnot_count", "clifford_count", "total_gates",
+        "two_qubit_count", "two_qubit_depth", "pauli_layers")
 
 
 def _rfc2822_pub_date(iso_str):

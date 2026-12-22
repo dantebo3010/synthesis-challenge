@@ -126,6 +126,7 @@ def _add(root, sub_id, src=H2_BASELINE, mutate=None, version=None):
     env = json.loads((d / "submission.json").read_text())
     env["submission_id"] = sub_id
     env.pop("baseline", None)  # a copy under a new id is an ordinary submission
+    env.setdefault("training_regime", "general")  # required of a new submission; the baselines predate it
     version = verify.load_suite()["version"] if version is None else version
     task_id = env["task_ids"][0].partition("@")[0]
     env["challenge_version"] = version

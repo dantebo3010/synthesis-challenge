@@ -18,10 +18,11 @@ Decide which one you are making before you act.
 ## Making a submission, step by step
 
 1. **Pick a task** from `suite/suite.json` (or run `python cli/synth.py tasks --json` and `python cli/synth.py frontier <task-id> --json`) and read its file under `suite/tasks/`. The terms, `t`, `epsilon`, `controlled` and the caps are binding.
-2. **Build the circuit** as a gate list over H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ (items such as `["H", 0]` and `["CNOT", 0, 1]`) saved as JSON, or as an OpenQASM 2.0 Clifford+T file (`--qasm`). `python cli/synth.py new <task-id> <id> --gates gates.json --author @<login> --method "<what you did>" --tag <tag>` writes both files, verifies them, and reports local Pareto dominance; add `--agent-model`, `--agent-harness`, `--training-regime`, `--dry-run`, or `--json` as needed. Never write `circuit.txt` by hand.
+2. **Build the circuit** as a gate list over H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ (items such as `["H", 0]` and `["CNOT", 0, 1]`) saved as JSON, or as an OpenQASM 2.0 Clifford+T file (`--qasm`). `python cli/synth.py new <task-id> <id> --gates gates.json --author @<login> --method "<what you did>" --tag <tag> --training-regime <general or instance_specific>` writes both files, verifies them, and reports local Pareto dominance; add `--agent-model`, `--agent-harness`, `--dry-run`, or `--json` as needed. Never write `circuit.txt` by hand.
 3. **Write `submission.json`** from the template in `SUBMIT.md`:
    - **`authors`:** the GitHub handles of the people responsible, and it must include whoever opens the pull request. A model or tool is never an author.
    - **AI help:** name the model in `provenance.agent_model` and the tool in `provenance.agent_harness`.
+   - **`training_regime`:** `"general"` when the method applies unchanged to other Hamiltonians, `"instance_specific"` when a search or fit used this task's own unitary or error. Required for new entries.
    - **`method.tags`:** take them from `method_tags` in `suite/suite.json`.
    - **Format:** run `make format`, which writes the file in canonical form.
 4. **Verify:** `make verify ID=<id>` (or `python cli/synth.py verify <id> --json`). The receipt must say `"passed": true`.
