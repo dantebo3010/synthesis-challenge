@@ -1,7 +1,7 @@
 """Hamming-weight phasing on the frontier Hubbard circuits: three equal rotations become two, for one ancilla.
 
-    uv run --frozen --group dev python spikes/hamming_weight.py 1x4 [--seconds 60] [--seed 0] [--out gates.json]
-    uv run --frozen --group dev python spikes/hamming_weight.py 2x2 [--seconds 60] [--seed 0] [--out gates.json]
+    uv run --frozen --group dev python spikes/hamming_weight.py 1x4 [--ancillas 2] [--seconds 60] [--seed 0] [--out gates.json]
+    uv run --frozen --group dev python spikes/hamming_weight.py 2x2 [--ancillas 2] [--seconds 60] [--seed 0] [--out gates.json]
 
 For bits a, b, c with a + b + c = s + 2k, Rz(x) on each of a, b and c equals
 Rz(x) on s and Rz(2x) on k (Kivlichan et al., arXiv:1902.10673). One full
@@ -11,8 +11,8 @@ measurement. The rotation it saves costs 30 to 50 T.
 
 The script reads a merged circuit, replaces three of the four equal rotations in
 each layer, reuses the merged words for x, and chooses new words for 2x
-by the exact error of the whole circuit. It then builds the circuit with 1, 2, ... ancillas, up to the
-task's cap.
+by the exact error of the whole circuit. The layers take the ancillas in turn, and the error includes
+what each layer leaves in them.
 """
 
 import argparse
@@ -208,14 +208,6 @@ def isometry(n, m, gates):
     return verify.simulate_isometry(n, m, [(g[0], tuple(g[1:])) for g in gates])[0]
 
 
-def embed(M, qubits, n):
-    """M on the given qubits of n, as a dense matrix. Big-endian."""
-    rest = [q for q in range(n) if q not in qubits]
-    T = np.kron(M, np.eye(1 << len(rest))).reshape([2] * 2 * n)
-    order = [(*qubits, *rest).index(q) for q in range(n)]
-    return T.transpose(order + [n + i for i in order]).reshape(1 << n, 1 << n)
-
-
 def segments_1x4(gates):
     """On-site layers: a controlled rotation on qubits 2, 4, 6 and 8, each between the two CNOTs of its pair."""
     found = {q: [] for q in (2, 4, 6, 8)}
@@ -229,7 +221,7 @@ def segments_1x4(gates):
 
 
 def segments_2x2(gates):
-    """Every rotation: 8 + 4 + 4 + 4 + 4 + 4 + 4 + 8 single-qubit runs, in groups of four with one angle up to sign."""
+    """Every rotation: 8 + 4 + 4 + 4 + 4 + 4 + 8 + 4 single-qubit runs, in groups of four with one angle up to sign."""
     where, last = [], {}
     for i, g in enumerate(gates):
         if len(g) == 2:
@@ -241,9 +233,10 @@ def segments_2x2(gates):
                     where.append((q, run))
     where.sort(key=lambda r: r[1][0])
     blocks = []
-    for size in (8, 4, 4, 4, 4, 4, 8):
+    for size in (8, 4, 4, 4, 4, 4, 8, 4):
         block, where = dict(where[:size]), where[size:]
         blocks.append([block] if size == 4 else [{q: block[q] for q in side} for side in ((0, 2, 4, 6), (1, 3, 5, 7))])
+    assert not where, "a rotation was left out"
     return blocks
 
 
@@ -315,11 +308,12 @@ class Rebuild:
             self.zero = self.zero * V[0, 0]
         return V[-(1 << self.sys):, -(1 << self.sys):]
 
-    def merged_effect(self, i):
-        E = np.eye(1 << self.sys)
-        for q, w in self.layers[i].words.items():
-            V = isometry(2, 2, relabel(w, {q: 1}))
-            E = embed(V[2:, 2:] if self.ctrl else V[:2, :2], [q - self.ctrl], self.sys) @ E
+    def merged_effect(self, i, order):
+        """Action of layer i of the merged circuit on the four qubits in this order."""
+        E = np.eye(1)
+        for q in order:
+            V = isometry(2, 2, relabel(self.layers[i].words[q], {q: 1}))
+            E = np.kron(E, V[2:, 2:] if self.ctrl else V[:2, :2])
         return E
 
     def layer_gates(self, i, choice, k):
@@ -332,30 +326,50 @@ class Rebuild:
                                           relabel(on_k, {"q": k})]) + inverse(add) + flip
 
     def effect(self, i, choice):
-        """(action on the system with the ancilla back in |0>, choice), with the |1> block's sign corrected."""
+        """(action on the four qubits and the ancilla, choice), with the |1> block's sign corrected."""
         order = choice[0]
         names = {q: j + 1 for j, q in enumerate(order)}
-        local = isometry(6, 6, relabel(self.layer_gates(i, choice, "k"), {**names, "k": 5})).reshape([2] * 12)
-        x = 1 if self.ctrl else 0
-        E = embed(local[x, :, :, :, :, 0, x, :, :, :, :, 0].reshape(16, 16), [q - self.ctrl for q in order], self.sys)
-        if self.ctrl and np.vdot(self.target[i], E).real < 0:
+        local = isometry(6, 6, relabel(self.layer_gates(i, choice, "k"), {**names, "k": 5}))
+        E = local[32:, 32:] if self.ctrl else local[:32, :32]
+        if self.ctrl and np.vdot(self.merged_effect(i, order), E[::2, ::2]).real < 0:
             return -E, (*choice[:3], choice[3] + [["Z", 0]])
         return E, choice
 
+    def apply(self, i, E, M):
+        """Layer i's action E on the rows of M, indexed by the system and then the ancillas."""
+        n = self.sys + self.anc
+        axes = [q - self.ctrl for q in self.choice[i][0]] + [self.sys + i % self.anc]
+        T = np.tensordot(E.reshape([2] * 10), M.reshape([2] * n + [-1]), axes=(range(5, 10), axes))
+        return np.moveaxis(T, range(5), axes).reshape(M.shape)
+
+    def on_system(self, B, M):
+        return (B @ M.reshape(len(B), -1)).reshape(M.shape)
+
     def context(self, i):
-        """M such that the whole error operator is similar to M @ (effect of layer i)."""
-        left, right = np.eye(1 << self.sys), self.between[0]
+        """(L, R) such that U^dag (whole circuit), from and to clean ancillas, is L @ (layer i on R).
+
+        The ancillas are the ones build() uses, so what one layer leaves behind reaches the next.
+        """
+        d = 1 << self.sys
+        R = np.zeros((d << self.anc, d), complex)
+        R[::1 << self.anc] = self.between[0]
         for j in range(i):
-            right = self.between[j + 1] @ (self.eff[j] @ right)
+            R = self.on_system(self.between[j + 1], self.apply(j, self.eff[j], R))
+        L = np.zeros((d << self.anc, d), complex)  # transposed: rows are the circuit's outputs
+        L[::1 << self.anc] = self.U.conj()
         for j in range(len(self.eff) - 1, i, -1):
-            left = left @ self.between[j + 1] @ self.eff[j]
-        return right @ self.U.conj().T @ left @ self.between[i + 1]
+            L = self.apply(j, self.eff[j].T, self.on_system(self.between[j + 1].T, L))
+        return self.on_system(self.between[i + 1].T, L).T, R
+
+    def whole_error(self):
+        L, R = self.context(0)
+        return self.error(L @ self.apply(0, self.eff[0], R))
 
     def error(self, D):
         """Upper bound on the phase-invariant error, leakage included, tight for D near a phase times the identity.
 
         The error at phase f is the root of the largest eigenvalue of 2 - 2 Re(e^{-if} D), since the
-        columns of the whole isometry have norm 1. Each layer counts as having its own ancilla.
+        columns of the whole isometry have norm 1.
         """
         D = D / (self.zero if self.ctrl else np.exp(1j * np.angle(np.trace(D))))
         s = np.linalg.eigvalsh((D - D.conj().T) / 2j)[[0, -1]]
@@ -373,11 +387,11 @@ class Rebuild:
         rest, on_c, on_k = (t_count(w) for w in (choice[2], choice[1], choice[3]))
         return max(rest, 4 + max(on_c, on_k))
 
-    def search(self, seconds, limit=0.965, weight=3e3, seed=0, tries=30, depth_weight=0.5, log=print):
+    def search(self, seconds, ancillas, limit=0.975, weight=3e3, seed=0, tries=30, depth_weight=0.5, log=print):
         """Coordinate descent over the words: T-count, plus a penalty on error above limit * epsilon."""
+        self.anc = ancillas
         rng, end = np.random.default_rng(seed), time.time() + seconds
         words = AxisWords() if self.ctrl else None
-        self.target = [self.merged_effect(i) for i in range(len(self.layers))]
         pools = []
         for L in self.layers:
             make = ((lambda x: controlled_pool(x, words, range(13, 28))) if self.ctrl
@@ -399,14 +413,14 @@ class Rebuild:
 
         def state():
             return list(self.choice), list(self.eff)
-        err = self.error(self.context(0) @ self.eff[0])
+        err = self.whole_error()
         now = score(total(), sum(map(self.depth, self.choice)), err)
         best, saved = (now, total(), err), state()
         log(f"start: T-count {total()}, error {err:.3e}", flush=True)
         while time.time() < end:
             before = now
             for i in rng.permutation(len(self.layers)):
-                M = self.context(i)
+                L, R = self.context(i)
                 for slot in rng.permutation(3) + 1:
                     if time.time() > end:
                         break
@@ -420,7 +434,7 @@ class Rebuild:
                         if score(others + t, deep + self.depth(trial), 0.0) >= now:
                             continue
                         E, new = self.effect(i, trial)
-                        e = self.error(M @ E)
+                        e = self.error(L @ self.apply(i, E, R))
                         x = score(others + t, deep + self.depth(new), e)
                         if x < now:
                             now, err, self.choice[i], self.eff[i] = x, e, new, E
@@ -435,7 +449,7 @@ class Rebuild:
                     j = int(rng.choice(np.argsort(np.array([t for t, _ in pool]) + d / eps * 25)[:40]))
                     self.eff[i], self.choice[i] = self.effect(
                         i, tuple(pool[j][1] if s == slot else x for s, x in enumerate(self.choice[i])))
-                err = self.error(self.context(0) @ self.eff[0])
+                err = self.whole_error()
                 now = score(total(), sum(map(self.depth, self.choice)), err)
         self.choice, self.eff = map(list, saved)
         return best[1:]
@@ -450,9 +464,9 @@ class Rebuild:
             out.append(math.sqrt(max(0.0, 2 - abs(np.trace(D)))))
         return np.array(out)
 
-    def build(self, ancillas):
+    def build(self):
         """The whole circuit, with the layers taking the ancillas in turn."""
-        out, cut = [], 0
+        ancillas, out, cut = self.anc, [], 0
         for i, L in enumerate(self.layers):
             out += self.gates[cut:L.start] + self.layer_gates(i, self.choice[i], self.n + i % ancillas)
             cut = L.stop
@@ -474,18 +488,18 @@ def report(name, task, n, gates):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("circuit", choices=CIRCUITS)
+    ap.add_argument("--ancillas", type=int, default=2, choices=range(1, 5), help="at most the task's cap")
     ap.add_argument("--seconds", type=float, default=60)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", help="write the gate lists as JSON, one per ancilla count")
+    ap.add_argument("--out", help="write the gate list as JSON")
     args = ap.parse_args(argv)
     r = Rebuild(*CIRCUITS[args.circuit])
     report("merged", r.task, r.n, r.gates)
-    r.search(args.seconds, seed=args.seed)
-    circuits = {a: r.build(a) for a in range(1, r.task["max_ancillas"] + 1)}
-    for a, gates in circuits.items():
-        report(f"phased, {a} ancillas", r.task, r.n + a, gates)
+    r.search(args.seconds, args.ancillas, seed=args.seed)
+    gates = r.build()
+    report(f"phased, {args.ancillas} ancillas", r.task, r.n + args.ancillas, gates)
     if args.out:
-        pathlib.Path(args.out).write_text(json.dumps(circuits))
+        pathlib.Path(args.out).write_text(json.dumps(gates))
 
 
 if __name__ == "__main__":
