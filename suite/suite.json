@@ -131,6 +131,7 @@
   "baseline-h2-4q-parity-ancillas",
   "baseline-h4-chain-8q-multirate",
   "baseline-heisenberg-10q-commuting-groups",
+  "baseline-heisenberg-chain-suzuki4-pauli-type",
   "baseline-hubbard-1x4-8q-ancilla-fanout",
   "baseline-hubbard-1x4-8q-commuting-groups",
   "baseline-hubbard-1x4-8q-term-ordered",
