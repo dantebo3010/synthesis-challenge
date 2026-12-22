@@ -481,6 +481,27 @@ def _uncommitted_submissions(root):
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
 
+def _detect_open_pr_number(root):
+    """Return the open PR number for the current branch via `gh`, or 0 if none is found."""
+    try:
+        proc = subprocess.run(
+            ["gh", "pr", "view", "--json", "number,state"],
+            cwd=str(root), capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return 0
+    if proc.returncode != 0:
+        return 0
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        return 0
+    if not isinstance(data, dict) or data.get("state") != "OPEN":
+        return 0
+    num = data.get("number")
+    return num if isinstance(num, int) and not isinstance(num, bool) and num > 0 else 0
+
+
 def cmd_preflight(args):
     import run_pr_checks
     dirty = _uncommitted_submissions(ROOT)
@@ -491,16 +512,24 @@ def cmd_preflight(args):
         print("preflight diffs committed changes against --base; commit your submission on a branch first.")
         return 1
     base = args.base or default_base_ref(ROOT)
+    pr_number = args.pr_number
+    if pr_number is None:
+        if not args.offline:
+            pr_number = _detect_open_pr_number(ROOT)
+            if pr_number > 0:
+                print(f"preflight: excluding open PR #{pr_number} from duplicate check")
+        else:
+            pr_number = 0
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as body:
         body.write(args.body or "Local preflight.\n")
     try:
         code = 0
         if not args.offline:
             code = run_pr_checks.main(["--root", str(ROOT), "--base", base, "--author", args.author.lstrip("@"),
-                                       "--pr-number", "0", "--repo", REPO, "--body-file", body.name])
+                                       "--pr-number", str(pr_number), "--repo", REPO, "--body-file", body.name])
         else:
             for name, script, extra in run_pr_checks.plan(argparse.Namespace(
-                    root=str(ROOT), base=base, author=args.author.lstrip("@") or "unknown", pr_number=0,
+                    root=str(ROOT), base=base, author=args.author.lstrip("@") or "unknown", pr_number=pr_number,
                     repo=REPO, body_file=body.name)):
                 if name in ("duplicates", "authorship", "prose"):  # these need GitHub or the PR itself
                     continue
@@ -577,6 +606,8 @@ def main(argv=None):
     p.add_argument("--author", default="", help="GitHub login that will open the pull request")
     p.add_argument("--base", default=None,
                    help="git base ref to diff against (default: detected upstream remote's main, or origin/main)")
+    p.add_argument("--pr-number", type=int, default=None,
+                   help="open pull-request number to exclude from the duplicate check (auto-detected if omitted)")
     p.add_argument("--body", help="the pull-request description, for the prose check")
     p.add_argument("--offline", action="store_true", help="skip the checks that need GitHub or the PR")
     p.set_defaults(fn=cmd_preflight)
@@ -587,6 +618,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "preflight" and not args.offline and not args.author:
         ap.error("preflight needs --author <github login>, or --offline")
+    if args.cmd == "preflight" and args.pr_number is not None and args.pr_number < 0:
+        ap.error("--pr-number must be non-negative")
     return args.fn(args)
 
 

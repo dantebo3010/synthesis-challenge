@@ -521,3 +521,97 @@ def test_make_preflight_stops_when_the_fetch_fails(tmp_path):
     proc = subprocess.run(["make", "-s", "preflight", "AUTHOR=alice", "BASE=feature/x", "PY=" + sys.executable],
                           cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0 and "PREFLIGHT RAN" in proc.stdout
+
+
+def test_preflight_pr_number_flag_and_auto_detection(tmp_path, monkeypatch, capsys):
+    import run_pr_checks
+
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    monkeypatch.setattr(synth, "ROOT", tmp_path)
+
+    seen_pr_check_args = []
+    seen_gh_calls = []
+    gh_reply = {"returncode": 0, "stdout": json.dumps({"number": 58, "state": "OPEN"})}
+
+    class _FakeProc:
+        def __init__(self, rc=0, stdout=""):
+            self.returncode = rc
+            self.stdout = stdout
+            self.stderr = ""
+
+    orig_run = subprocess.run
+
+    def fake_run(cmd, *a, **kw):
+        if cmd[:2] == ["git", "-C"]:
+            return orig_run(cmd, *a, **kw)
+        if cmd[:1] == ["gh"]:
+            seen_gh_calls.append(cmd)
+            return _FakeProc(gh_reply["returncode"], gh_reply["stdout"])
+        return _FakeProc(0, "")
+
+    def fake_checks(argv):
+        seen_pr_check_args.append(list(argv))
+        return 0
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(run_pr_checks, "main", fake_checks)
+
+    # 1. Explicit --pr-number forwards directly and skips gh auto-detection.
+    assert synth.main(["preflight", "--author", "alice", "--base", "main", "--pr-number", "42"]) == 0
+    assert not seen_gh_calls
+    args = seen_pr_check_args[-1]
+    assert args[args.index("--pr-number") + 1] == "42"
+
+    # 2. Omitting --pr-number auto-detects an open PR via gh and prints a note.
+    capsys.readouterr()
+    assert synth.main(["preflight", "--author", "alice", "--base", "main"]) == 0
+    assert len(seen_gh_calls) == 1
+    assert "excluding open PR #58" in capsys.readouterr().out
+    args = seen_pr_check_args[-1]
+    assert args[args.index("--pr-number") + 1] == "58"
+
+    # 3. Closed/merged PRs or gh errors fall back cleanly to 0.
+    for reply in ({"returncode": 0, "stdout": json.dumps({"number": 58, "state": "MERGED"})},
+                  {"returncode": 1, "stdout": ""},
+                  {"returncode": 0, "stdout": "not-json"}):
+        gh_reply.update(reply)
+        capsys.readouterr()
+        assert synth.main(["preflight", "--author", "alice", "--base", "main"]) == 0
+        assert "excluding open PR" not in capsys.readouterr().out
+        args = seen_pr_check_args[-1]
+        assert args[args.index("--pr-number") + 1] == "0"
+
+    # 4. --offline never calls gh.
+    seen_gh_calls.clear()
+    assert synth.main(["preflight", "--offline", "--base", "main"]) == 0
+    assert not seen_gh_calls
+
+    # 5. Negative --pr-number is rejected.
+    with pytest.raises(SystemExit):
+        synth.main(["preflight", "--author", "alice", "--base", "main", "--pr-number", "-1"])
+
+
+def test_make_preflight_forwards_pr_number(tmp_path):
+    import shutil
+    if shutil.which("make") is None:
+        pytest.skip("make not installed")
+    shutil.copy(ROOT / "Makefile", tmp_path / "Makefile")
+    (tmp_path / "cli").mkdir()
+    (tmp_path / "cli" / "synth.py").write_text(
+        "import sys\n"
+        "def default_upstream_remote():\n    return 'origin'\n"
+        "if __name__ == '__main__':\n    print('ARGV:' + ' '.join(sys.argv[1:]))\n"
+    )
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    proc = subprocess.run(["make", "-s", "preflight", "AUTHOR=alice", "BASE=main", "PR=73", "PY=" + sys.executable],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0
+    assert "ARGV:preflight --author alice --base main --pr-number 73" in proc.stdout
+
+    proc2 = subprocess.run(["make", "-s", "preflight", "AUTHOR=alice", "BASE=main", "PY=" + sys.executable],
+                           cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert proc2.returncode == 0
+    assert "--pr-number" not in proc2.stdout
+
