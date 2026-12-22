@@ -6,6 +6,8 @@ The rules are in the [README](README.md#what-counts), and the verifier in `verif
 
 **What error must my circuit meet?** The spectral-norm distance between your circuit, with its ancillas starting in |0⟩, and e^{−iHt} (or its controlled version) with every ancilla back in |0⟩, minimised over one global phase. That distance plus a small numerical margin must be at most ε = 10⁻³. The verifier simulates the whole circuit; it does not sample states.
 
+**Would these T-counts hold at a useful size?** Not as they stand. Entries are tuned to the exact error, which can be computed only for small instances. A compiler for 50 or 100 qubits has a provable bound instead, and needs more T gates to satisfy it. See [Scope](README.md#scope).
+
 **Does the global phase matter?** Not for an uncontrolled task. On a controlled task, a phase on the evolution is a relative phase on the control, so the Hamiltonian's identity term matters. Only a phase on the whole controlled operator is free.
 
 **My method is exact in the physical particle-number sector. Does that count?** No. Error is measured on the full qubit space.
