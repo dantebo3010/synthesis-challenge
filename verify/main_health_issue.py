@@ -33,10 +33,10 @@ MARKER = "<!-- synthesis-main-health -->"
 TITLE = "main is failing its checks"
 BOT = "github-actions[bot]"
 # Workflow files under .github/workflows/ that judge main, in display order.
-WORKFLOWS = ("pr-checks", "hygiene", "site")
+WORKFLOWS = ("pr-checks", "hygiene", "site", "reverify")
 # The events that run them on main. A fork's pull request can also come from a
 # branch named main; its runs carry the pull_request event and are not read.
-EVENTS = ("push", "workflow_dispatch")
+EVENTS = ("push", "schedule", "workflow_dispatch")
 FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 MAX_LOG_LINES = 15
 

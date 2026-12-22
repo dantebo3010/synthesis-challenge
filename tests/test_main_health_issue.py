@@ -145,3 +145,12 @@ def test_the_workflow_watches_the_workflows_the_script_reads():
     assert tuple(watched) == M.WORKFLOWS
     for name in watched:  # workflow_run matches a workflow's name; the API call uses its file name
         assert (ROOT / ".github" / "workflows" / f"{name}.yml").read_text().startswith(f"name: {name}\n")
+
+
+def test_a_scheduled_failure_is_read(monkeypatch):
+    asked = []
+    monkeypatch.setattr(M, "gh", lambda *a, **k: asked.append(a[1]) or json.dumps({"workflow_runs": []}))
+    M.decided_runs(REPO, "reverify")
+    assert any("event=schedule" in url for url in asked)
+    text = (ROOT / ".github" / "workflows" / "main-health.yml").read_text()
+    assert json.loads(re.search(r"fromJSON\('(\[.+?\])'\)", text)[1]) == list(M.EVENTS)

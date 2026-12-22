@@ -23,3 +23,6 @@ jobs:
         run: python3 verify/check_size_budget.py --root .
       - name: validator integrity
         run: python3 verify/check_validator_integrity.py --root .
+      # A merged note goes stale when a later change renames a path it cites.
+      - name: committed notes and fieldnotes
+        run: python3 verify/check_prose.py --root . --all
