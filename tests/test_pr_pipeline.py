@@ -603,7 +603,7 @@ def submit(pool, *args, real=ProcessPoolExecutor.submit, seen=[]):
     if not seen:
         seen.append(1)
         if where == "lock":
-            pool._executor_manager_thread_wakeup._lock = SignalWhileHeld(pool._executor_manager_thread_wakeup._lock)
+            pool._shutdown_lock = SignalWhileHeld(pool._shutdown_lock)
         else:
             SignalWhenCollected()
     return real(pool, *args)
