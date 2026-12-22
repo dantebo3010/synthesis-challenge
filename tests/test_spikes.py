@@ -255,3 +255,22 @@ def test_distance_from_identity_keeps_its_digits(angle):
 
     V = np.exp(0.7j) * np.diag(np.exp(np.array([-0.5j, 0.5j]) * angle))
     assert eb.distance_from_identity(V) == pytest.approx(2 * np.sin(angle / 4), rel=1e-6)
+
+
+def test_hamming_weight_phases_every_rotation_of_the_2x2_circuit():
+    import hamming_weight as hw
+    sid, segments = hw.CIRCUITS["2x2"]
+    text = (hw.ROOT / "submissions" / sid / verify.CIRCUIT_FILE).read_bytes()
+    gates = [[g[0], *g[1:]] for g in verify.parse_circuit_text(text)["gates"]]
+    layers = [layer for block in segments(gates) for layer in block]
+    assert [len(layer) for layer in layers] == [4] * 10
+    phased = sum(hw.t_count([gates[i] for i in run]) for layer in layers for run in layer.values())
+    assert hw.t_count(gates) - phased == 64  # the exact Fourier transforms
+
+
+def test_hamming_weight_search_predicts_the_error_with_shared_ancillas():
+    import hamming_weight as hw
+    r = hw.Rebuild(*hw.CIRCUITS["2x2"])
+    r.search(0, 2, log=lambda *a, **k: None)
+    seen = verify.verify_circuit({"task_id": r.task["id"], "n_qubits": r.n + 2, "gates": r.build()})
+    assert r.whole_error() == pytest.approx(seen["error"]["achieved_error"], rel=1e-2)
