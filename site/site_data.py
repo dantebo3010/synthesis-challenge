@@ -352,6 +352,7 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
             "task_id": task_id,
             "badges": compute_badges(receipt),
             "note_md": note_md,
+            "has_recipe": (root / "recipes" / f"{sid}.py").is_file(),
         }
 
     missing = sorted(s for s in baseline_ids if s not in entries or not entries[s]["receipt"].get("passed"))
