@@ -1,0 +1,89 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "lattice-evolution",
+ "family_id": "lattice-evolution.heisenberg-chain-t0.4-eps1e-3",
+ "task_ids": [
+  "lattice-evolution.heisenberg-chain-4q-t0.4-eps1e-3@0.1.0",
+  "lattice-evolution.heisenberg-chain-6q-t0.4-eps1e-3@0.1.0",
+  "lattice-evolution.heisenberg-chain-8q-f1-t0.4-eps1e-3@0.1.0",
+  "lattice-evolution.heisenberg-chain-8q-f2-t0.4-eps1e-3@0.1.0",
+  "lattice-evolution.heisenberg-chain-8q-f3-t0.4-eps1e-3@0.1.0",
+  "lattice-evolution.heisenberg-chain-10q-f1-t0.4-eps1e-3@0.1.0",
+  "lattice-evolution.heisenberg-chain-10q-f2-t0.4-eps1e-3@0.1.0",
+  "lattice-evolution.heisenberg-chain-10q-f3-t0.4-eps1e-3@0.1.0"
+ ],
+ "submission_id": "baseline-heisenberg-chain-suzuki4-pauli-type",
+ "authors": [
+  "@mathysrennela"
+ ],
+ "baseline": true,
+ "method": {
+  "name": "fourth-order Suzuki + gridsynth (Ross-Selinger)",
+  "tags": [
+   "commuting-groups",
+   "higher-order-product"
+  ]
+ },
+ "recipe": {
+  "script": "baselines/baselines.py",
+  "order": 4,
+  "grouping": "pauli-type",
+  "members": {
+   "4q": {
+    "steps": 3,
+    "rotation_precision": 2.477374898153731e-05
+   },
+   "6q": {
+    "steps": 3,
+    "rotation_precision": 9.979477082023586e-06
+   },
+   "8q-f1": {
+    "steps": 3,
+    "rotation_precision": 8.963451995723256e-06
+   },
+   "8q-f2": {
+    "steps": 3,
+    "rotation_precision": 9.108459430961833e-06
+   },
+   "8q-f3": {
+    "steps": 3,
+    "rotation_precision": 8.905048970998538e-06
+   },
+   "10q-f1": {
+    "steps": 4,
+    "rotation_precision": 6.82565411305677e-06
+   },
+   "10q-f2": {
+    "steps": 3,
+    "rotation_precision": 6.061331702294151e-06
+   },
+   "10q-f3": {
+    "steps": 3,
+    "rotation_precision": 6.480296367268364e-06
+   }
+  },
+  "pygridsynth": "2.0.0",
+  "max_error_over_epsilon": 0.98
+ },
+ "artifact": {
+  "kind": "synthesis-circuit-family",
+  "path": ".",
+  "sha256": "48e356c0697c49ce48c5886afc163366c51f831585c00d1f22bdb714bf9cc566",
+  "files": {
+   "circuit.10q-f1.txt": "ad08fe550eb6437fdb69ef4b6c9c184c17570fd89eb42ff545bdf341167d322d",
+   "circuit.10q-f2.txt": "f57a3c3c41be36d18a4f7bcd2995737f9610085c76906aefdfbee5df8fc81495",
+   "circuit.10q-f3.txt": "2f8a3513e958f9e7cee470f270e702628fa75f9686e0221f88a1ffb3fc46d498",
+   "circuit.4q.txt": "691326e153aef326eb883dce229dce6ebc736ca68bd97de2525e710925e21348",
+   "circuit.6q.txt": "85a546dcb5b7046e99970f934eec206e4a2e3a5c9f0b8f903124cb36e239b65a",
+   "circuit.8q-f1.txt": "8cbbd1c4d9bb93510ad4cc74c9c667402ee54bc165c9965fce9879bf9039426a",
+   "circuit.8q-f2.txt": "89c01c1c0c72e2d83e06ba945e80a966cb3d513f9358912dc4017b9566c2df9c",
+   "circuit.8q-f3.txt": "4ecc4a85bf511a0c59728b09bb373949fc774b410d0542570da6a089a75b25ce"
+  }
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "dc3fe898f66e44e61cc1ff5380fc62f5bb40b8d3"
+ }
+}

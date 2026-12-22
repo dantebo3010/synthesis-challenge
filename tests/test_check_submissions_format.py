@@ -72,7 +72,8 @@ def test_every_baseline_is_canonical():
     assert paths
     for p in paths:
         assert csf.check_file(p) is None, p
-        assert csf.check_file(os.path.join(os.path.dirname(p), "circuit.txt")) is None, p
+        circuits = glob.glob(os.path.join(os.path.dirname(p), "circuit*.txt"))  # a family entry has one per member
+        assert circuits and all(csf.check_file(c) is None for c in circuits), p
 
 
 def test_the_baseline_writer_emits_canonical_form(tmp_path):

@@ -406,8 +406,10 @@ def test_pre_commit_refuses_edits_and_deletions_of_base_entries_but_not_merges(t
 
 def test_pre_commit_grammar_agrees_with_the_verifier_on_baselines_and_mutations():
     import check_pre_commit
+    # One circuit of each family baseline is enough: its members differ in their gates, not their grammar.
     for sid in verify.load_suite()["baselines"]:
-        raw = (ROOT / "submissions" / sid / "circuit.txt").read_bytes()
+        path = min((ROOT / "submissions" / sid).glob("circuit*.txt"))
+        raw = path.read_bytes()
         assert check_pre_commit.check_circuit_bytes(raw) is None, sid
         lines = raw.split(b"\n")
         mutations = [raw + b"\n", raw.rstrip(b"\n"), raw.replace(b"\n", b"\r\n", 1),
