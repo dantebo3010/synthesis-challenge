@@ -55,3 +55,21 @@ def test_recipes_from_separate_runs_make_one_baseline(small_family, tmp_path, mo
     (d / verify.ENVELOPE_FILE).write_text(json.dumps(env))
     with pytest.raises(SystemExit, match="no longer reproduce"):
         baselines.rebuild([small_family])
+
+
+def test_the_tuner_tries_more_steps_when_no_precision_fits_at_the_fewest(monkeypatch):
+    """At the fewest steps the formula's own error can leave no room for any rotation error."""
+    task, _ = verify.load_task("lattice-evolution.hubbard-chain-4q-t0.97-eps1e-3")
+    real, synthesised = baselines._unitary_error, []
+
+    def error(n, gates, U):
+        if not any(isinstance(g[0], verify.Rz) for g in gates):
+            synthesised.append(1)
+            if len(synthesised) <= 2:  # both rounds at three steps
+                return 1.0
+        return real(n, gates, U)
+    monkeypatch.setattr(baselines, "_unitary_error", error)
+    monkeypatch.setattr(baselines, "PRECISION_ROUNDS", 2)
+    lines = []
+    best = baselines.tune_suzuki(task, baselines.GridSynth(), 4, "even-odd-hopping", log=lines.append)
+    assert best is not None and best[2] > 3 and "steps=3: no precision passes" in lines[0]

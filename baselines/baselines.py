@@ -830,7 +830,7 @@ def tune_suzuki(task, synth, order, grouping, log=print):
         err, rotations = trotter[steps]
         # Independent rotation errors add up like a random walk; the bisection corrects the guess.
         guess = math.log10(math.sqrt(limit ** 2 - err ** 2) / math.sqrt(rotations))
-        lo, hi, found = guess - 0.8, guess + 0.4, None
+        lo, hi, found, capped = guess - 0.8, guess + 0.4, None, False
         for _ in range(PRECISION_ROUNDS):
             mid = 0.5 * (lo + hi)
             c = build_suzuki_circuit(task, synth, order=order, grouping=grouping, steps=steps, precision=10.0 ** mid)
@@ -838,6 +838,7 @@ def tune_suzuki(task, synth, order, grouping, log=print):
                 _, _, gates = verify.validate_circuit_structure(c, task, suite)
             except ValueError as e:
                 log(f"    steps={steps}: {e}")
+                capped = True
                 break
             if _unitary_error(n, gates, U) <= limit:
                 lo = mid
@@ -848,7 +849,12 @@ def tune_suzuki(task, synth, order, grouping, log=print):
             else:
                 hi = mid
         if found is None:
-            break
+            if capped or best is not None:
+                break
+            # The formula's own error can take nearly all of the limit at the fewest steps, so try one more.
+            log(f"    steps={steps}: no precision passes, trotter/eps={err / task['epsilon']:.3f}")
+            worse, steps = worse + 0.5, steps + 1
+            continue
         log(f"    steps={steps}: precision={found[3]:.3e} T={found[0][0]} D={found[0][1]} trotter/eps="
             f"{err / task['epsilon']:.3f}")
         if best is None or found[0] < best[0]:
