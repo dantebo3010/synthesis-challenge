@@ -470,3 +470,110 @@ def test_validator_integrity_reports_a_non_object_manifest(tmp_path, capsys):
     (root / "verify" / "validator_manifest.json").write_text("[]\n")
     assert cvi.check(str(root)) == 1
     assert "integrity manifest must be a JSON object" in capsys.readouterr().out
+
+
+# --- baselines with a new task, warnings and parallel sweeps ---
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_a_new_baseline_is_deferred_and_nothing_else_is(pr_tree, capsys):
+    _add(pr_tree, "baseline-new")
+    _add(pr_tree, "bad-entry", mutate=lambda d, env: (d / "circuit.txt").write_text("nonsense\n"))
+    suite = verify.load_suite()
+    (pr_tree / "suite").mkdir()
+    (pr_tree / "suite" / "suite.json").write_text(
+        json.dumps({**suite, "baselines": [*suite["baselines"], "baseline-new"]}))
+    _git(pr_tree, "add", "-A")
+    _git(pr_tree, "commit", "-qm", "suite")
+    assert verify_changed.main(["--root", str(pr_tree), "--base", "main"]) == 1
+    out = capsys.readouterr().out
+    assert "defer baseline-new" in out and "ok    baseline-new" not in out and "FAIL  bad-entry" in out
+
+
+def test_a_known_baseline_is_never_deferred(tmp_path):
+    (tmp_path / "suite").mkdir()
+    suite = verify.load_suite()
+    (tmp_path / "suite" / "suite.json").write_text(json.dumps(suite))
+    assert verify_changed.deferred_baselines(tmp_path, [suite["baselines"][0], "x"]) == set()
+    (tmp_path / "suite" / "suite.json").write_text("not json")
+    assert verify_changed.deferred_baselines(tmp_path, ["x"]) == set()
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_a_padded_copy_passes_with_a_warning(pr_tree, capsys):
+    """Padding with X X changes the bytes, so the duplicate check passes it, but no ranked figure."""
+    def pad(d, env):
+        c = verify.parse_circuit_text((d / "circuit.txt").read_bytes())
+        text = verify.dumps_circuit(c["task_id"], c["n_qubits"], [["X", 0], ["X", 0], *c["gates"]])
+        (d / "circuit.txt").write_text(text)
+        env["artifact"]["sha256"] = verify.sha256_bytes(text.encode())
+    _add(pr_tree, "padded-entry", mutate=pad)
+    assert verify_changed.main(["--root", str(pr_tree), "--base", "main"]) == 0
+    out = capsys.readouterr().out
+    assert "ok    padded-entry" in out
+    assert "::warning::padded-entry is valid but would not move the frontier" in out and H2_BASELINE in out
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_a_better_entry_gets_no_warning():
+    task_id = verify.parse_circuit_text((ROOT / "submissions" / H2_BASELINE / "circuit.txt").read_bytes())["task_id"]
+    receipt = {"submission_id": "x", "task_id": task_id, "resources": {"t_count": 0, "t_depth": 0, "ancillas": 0}}
+    assert verify_changed.matched_or_beaten_by(receipt, ROOT / "submissions") == []
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_a_parallel_sweep_reports_the_same_verdicts_in_order(pr_tree, tmp_path, capsys):
+    for sid in ("entry-a", "entry-c"):
+        _add(pr_tree, sid)
+    _add(pr_tree, "entry-b", mutate=lambda d, env: (d / "circuit.txt").write_text("nonsense\n"))
+    assert verify_changed.main(["--root", str(pr_tree), "--all", "--jobs", "2", "--out-dir", str(tmp_path / "r")]) == 1
+    lines = [line.split(":")[0] for line in capsys.readouterr().out.splitlines()]
+    assert lines == ["ok    entry-a", "FAIL  entry-b", "ok    entry-c"]
+    assert len(list((tmp_path / "r").glob("*.receipt.json"))) == 3
+
+
+def test_the_runner_refuses_an_empty_author(capsys):
+    with pytest.raises(SystemExit):
+        run_pr_checks.main(["--root", "r", "--author", " ", "--pr-number", "1", "--repo", "o/r", "--body-file", "b"])
+
+
+# --- every script a workflow runs is trusted ---
+
+CODE_DIRS = ("verify", "site", "calibration", "baselines", "cli")
+
+
+def _with_local_imports(rel):
+    """`rel` and every module of this repository it imports, transitively."""
+    import ast
+    seen, todo = set(), [rel]
+    while todo:
+        cur = todo.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        names = set()
+        for node in ast.walk(ast.parse((ROOT / cur).read_text())):
+            if isinstance(node, ast.Import):
+                names |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names.add(node.module.split(".")[0])
+        todo += [f"{d}/{n}.py" for n in names for d in CODE_DIRS if (ROOT / d / f"{n}.py").is_file()]
+    return seen
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_every_script_a_workflow_runs_is_pinned_and_critical(path):
+    import re
+
+    import check_submission_scope as scope
+    text = path.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    scripts = set(re.findall(r"\bpython3? ([\w./-]+\.py)\b", code))
+    if path.name in ("pr-checks.yml", "site.yml", "reverify.yml", "hygiene.yml", "main-health.yml"):
+        assert scripts, "the pattern above no longer finds this workflow's scripts"
+    needed = set().union(*map(_with_local_imports, scripts)) if scripts else set()
+    trusted = cvi.trusted_files(str(ROOT))
+    assert not [f for f in needed if f not in trusted], "not pinned by check_validator_integrity.py"
+    assert not [f for f in needed if not scope.is_critical(f)], "not critical in check_submission_scope.py"
+    # A sparse checkout must bring every module its script imports.
+    if "sparse-checkout:" in text:
+        assert not [f for f in needed if f not in text]

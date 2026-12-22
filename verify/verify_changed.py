@@ -5,7 +5,17 @@ at the submitted tree, so the verifier, the suite and the caps that judge a
 submission are the base branch's, never the pull request's.
 
     python verify/verify_changed.py --root ../submitted --base origin/main [--out-dir DIR]
-    python verify/verify_changed.py --root . --all [--out-dir DIR]
+    python verify/verify_changed.py --root . --all [--jobs N] [--out-dir DIR]
+
+A baseline that the change adds together with its task cannot be judged by a
+base branch that knows neither. It is reported as deferred, not verified here:
+the required `tests` job verifies it with --all under the change's own suite,
+and check_submission_scope.py admits it only from a maintainer.
+
+An added entry that an existing one matches or beats on every ranked figure
+is valid, so it passes, with a warning. That covers a re-submission of a known
+circuit with its gates reordered, padded or its ancillas relabelled: none of
+these can improve on the original without moving the frontier.
 
 Exit codes:
   0    every selected submission passes, or none was added
@@ -16,12 +26,15 @@ Receipts go to --out-dir as <id>.receipt.json.
 """
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import json
+import os
 import pathlib
 import signal
 import subprocess
 import sys
 
+import frontier
 import verify
 
 TIMEOUT_EXIT_CODE = 124
@@ -54,6 +67,54 @@ def all_submission_ids(root):
             raise ValueError(f"a file directly in submissions/ belongs to no submission: {p.name!r}")
         ids.append(p.name)
     return ids
+
+
+def deferred_baselines(root, ids):
+    """The ids among `ids` that the submitted suite.json lists as baselines and this checkout's does not."""
+    try:
+        listed = json.loads((pathlib.Path(root) / "suite" / "suite.json").read_text(encoding="utf-8"))["baselines"]
+        new = {i for i in listed if isinstance(i, str)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()  # no readable suite in the change: nothing is deferred, everything is verified
+    return (new - set(verify.load_suite()["baselines"])) & set(ids)
+
+
+def matched_or_beaten_by(receipt, submissions_dir):
+    """Ids of the other entries in `submissions_dir` at least as good as `receipt` on every ranked figure."""
+    task, _ = verify.load_task(receipt["task_id"])
+    suite, mine, found = verify.load_suite(), frontier.vector(receipt), []
+    for path in sorted(pathlib.Path(submissions_dir).glob(f"*/{verify.CIRCUIT_FILE}")):
+        if path.parent.name == receipt["submission_id"]:
+            continue
+        try:
+            circuit = verify.parse_circuit_text(path.read_bytes())
+            if circuit["task_id"] != task["id"]:
+                continue
+            resources = verify.count_resources(*verify.validate_circuit_structure(circuit, task, suite))
+        except (OSError, ValueError):
+            continue  # not an entry this verifier accepts, so nothing to compare with
+        if frontier.weakly_dominates(frontier.vector({"resources": resources}), mine):
+            found.append(path.parent.name)
+    return found
+
+
+def _worker_init():
+    # A forked worker inherits the handler that reports a timeout; only the parent reports it.
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+def _receipts(root, ids, jobs, **kw):
+    """Yield (id, receipt) in order; with more than one job, verified in parallel processes."""
+    dirs = [root / "submissions" / sid for sid in ids]
+    if jobs == 1 or len(ids) == 1:
+        for sid, d in zip(ids, dirs):
+            yield sid, verify.verify_submission_dir(d, **kw)
+        return
+    pool = ProcessPoolExecutor(max_workers=min(jobs, len(ids)), initializer=_worker_init)
+    try:
+        yield from zip(ids, pool.map(verify.verify_submission_dir, dirs))
+    finally:
+        pool.shutdown(cancel_futures=True)
 
 
 def _install_timeout_handlers(timeout_seconds):
@@ -89,10 +150,14 @@ def main(argv=None):
     ap.add_argument("--root", required=True, help="the submitted tree")
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--all", action="store_true", help="verify every submission under --root/submissions/")
+    ap.add_argument("--jobs", type=int, default=1, help="with --all: parallel processes (0 = one per CPU)")
     ap.add_argument("--out-dir", help="write each receipt here")
     ap.add_argument("--timeout-seconds", type=float, default=None,
                     help="optional wall-clock timeout; exits 124 as an infrastructure timeout")
     args = ap.parse_args(argv)
+    if args.jobs < 0 or (args.jobs != 1 and not args.all):
+        ap.error("--jobs takes 0 or more, and needs --all")
+    jobs = args.jobs or os.cpu_count() or 1
     root = pathlib.Path(args.root).resolve()
     try:
         ids = all_submission_ids(root) if args.all else added_submission_ids(root, args.base)
@@ -102,17 +167,20 @@ def main(argv=None):
     if not ids:
         print("no submission added: nothing to verify")
         return 0
+    if not args.all:
+        deferred = deferred_baselines(root, ids)
+        for sid in sorted(deferred):
+            print(f"defer {sid}: a new baseline in the submitted suite.json; the tests job verifies it")
+        ids = [i for i in ids if i not in deferred]
+        if not ids:
+            return 0
+    kw = {} if args.all else {"require_current_version": True}
     failed = 0
-    current = None
+    current = ids[0]
     prev_term, prev_alrm = _install_timeout_handlers(args.timeout_seconds)
     try:
-        for sid in ids:
-            current = sid
-            sub_dir = root / "submissions" / sid
-            if args.all:
-                res = verify.verify_submission_dir(sub_dir)
-            else:
-                res = verify.verify_submission_dir(sub_dir, require_current_version=True)
+        for n, (sid, res) in enumerate(_receipts(root, ids, jobs, **kw), 1):
+            current = ids[min(n, len(ids) - 1)]  # the one a timeout from here on interrupts
             if args.out_dir:
                 out = pathlib.Path(args.out_dir)
                 out.mkdir(parents=True, exist_ok=True)
@@ -121,6 +189,10 @@ def main(argv=None):
                 r = res["resources"]
                 print(f"ok    {sid}: T-count {r['t_count']}, T-depth {r['t_depth']}, ancillas {r['ancillas']}, "
                       f"error {res['error']['achieved_error']:.3e} on {res['task_id']}")
+                better = [] if args.all else matched_or_beaten_by(res, verify.ROOT / "submissions")
+                if better:
+                    print(f"::warning::{sid} is valid but would not move the frontier: {', '.join(better)} already "
+                          "match or beat it on T-count, T-depth and ancillas")
             else:
                 failed += 1
                 print(f"FAIL  {sid}: {res['reason']}")

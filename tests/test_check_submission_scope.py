@@ -297,3 +297,68 @@ def test_executable_note_alongside_submission_is_refused(tmp_path, capsys):
     assert S.main(["--root", root, "--base", base]) == 1
     assert "100644" in capsys.readouterr().out
 
+
+# -- baselines that change together with the suite ---------------------------
+
+
+def _suite(*baselines):
+    return {"suite/suite.json": '{"baselines": [' + ", ".join(f'"{b}"' for b in baselines) + "]}\n"}
+
+
+def _gone(sid):
+    return dict.fromkeys(_entry(sid))
+
+
+SUITE_BASE = {**BASE, **_suite("baseline-a"), **_entry("alice-entry", CIRCUIT + "T 0\n")}
+
+
+def _maintainer(tmp_path, change, author="Boss"):
+    root, base = _repo(tmp_path, SUITE_BASE, change)
+    return S.main(["--root", root, "--base", base, "--author", author, "--maintainers", "boss,other"])
+
+
+@pytest.mark.parametrize("change", [
+    {**_suite("baseline-a", "baseline-b", "baseline-c"), **_entry("baseline-b"), **_entry("baseline-c"),
+     "suite/tasks/new.json": "{}\n", "CONTRIBUTING.md": "x\n"},                                  # a new task
+    {**_suite("baseline-b"), **_entry("baseline-b"), **_gone("baseline-a")},                       # a replaced one
+    {**_suite("baseline-a", "baseline-b"), **_entry("baseline-b"), "submissions/baseline-a/circuit.txt": "new\n"},
+])
+def test_a_maintainer_may_change_baselines_with_the_suite(tmp_path, change, capsys):
+    assert _maintainer(tmp_path, change) == 0
+    assert "baselines changed with suite/suite.json" in capsys.readouterr().out
+
+
+def test_only_a_maintainer_may_change_baselines_with_the_suite(tmp_path, capsys):
+    assert _maintainer(tmp_path, {**_suite("baseline-a", "baseline-b"), **_entry("baseline-b")}, author="mallory") == 1
+    assert "only a maintainer may change baselines" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change,why", [
+    # An entry cannot ride along, be edited, or be relabelled as a baseline to get around immutability.
+    ({**_suite("baseline-a", "baseline-b"), **_entry("baseline-b"), **_entry("bob-entry")}, "both untrusted"),
+    ({**_suite("baseline-a", "alice-entry"), "submissions/alice-entry/circuit.txt": "x\n"}, "not a baseline"),
+    ({**_suite("baseline-a", "alice-entry"), **_gone("alice-entry")}, "not a baseline"),
+    ({**_suite("baseline-a", "alice-entry"), "submissions/alice-entry/circuit.txt": "x\n",
+      **_gone("baseline-a")}, "not a baseline"),
+    # The directory must be complete, or gone.
+    ({**_suite("baseline-a", "baseline-b"), "submissions/baseline-b/circuit.txt": CIRCUIT}, "must hold exactly"),
+    ({**_suite("baseline-a", "x"), "submissions/baseline-a/circuit.txt": None}, "must hold exactly"),
+    ({**_suite(), "submissions/baseline-a/circuit.txt": "x\n"}, "whole directory must go"),
+    ({"suite/suite.json": "[]\n", **_entry("baseline-b")}, "unreadable"),
+    # Without a suite change, a baseline is as immutable as any entry.
+    ({"submissions/baseline-a/circuit.txt": "x\n"}, "modifies or deletes"),
+    ({"submissions/baseline-a/circuit.txt": "x\n", "verify/verify.py": "y\n"}, "both untrusted"),
+])
+def test_what_a_baseline_change_may_not_do(tmp_path, change, why, capsys):
+    assert _maintainer(tmp_path, change) == 1
+    assert why in capsys.readouterr().out
+
+
+def test_a_baseline_must_be_a_regular_file(tmp_path, capsys):
+    root, base = _repo(tmp_path, SUITE_BASE, {**_suite("baseline-a", "baseline-b"), **_entry("baseline-b")})
+    circuit = tmp_path / "repo" / "submissions" / "baseline-b" / "circuit.txt"
+    circuit.unlink()
+    circuit.symlink_to("../../README.md")
+    subprocess.run(["git", "commit", "-qam", "link"], cwd=root, check=True)
+    assert S.main(["--root", root, "--base", base, "--author", "boss", "--maintainers", "boss"]) == 1
+    assert "regular, non-executable" in capsys.readouterr().out

@@ -83,7 +83,7 @@ jobs:
       - name: compatibility sweep (all committed submissions under the PR verifier)
         if: steps.scope.outputs.trusted_changed == 'true'
         run: |
-          uv run --frozen --no-dev python verify/verify_changed.py --root . --all
+          uv run --frozen --no-dev python verify/verify_changed.py --root . --all --jobs 0
 
   checks:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
