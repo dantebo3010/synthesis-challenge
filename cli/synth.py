@@ -474,9 +474,8 @@ def cmd_new(args):
         "artifact": {"kind": "synthesis-circuit", "path": verify.CIRCUIT_FILE,
                      "sha256": verify.sha256_bytes(text.encode("ascii"))},
         "provenance": {"source_repository": args.source_repository, "source_revision": args.source_revision},
+        "training_regime": args.training_regime,
     }
-    if args.training_regime:
-        env["training_regime"] = args.training_regime
     if args.agent_model:
         env["provenance"]["agent_model"] = args.agent_model
     if args.agent_harness:
@@ -713,8 +712,9 @@ def main(argv=None):
     p.add_argument("--author", action="append", required=True, help="GitHub handle; repeat for co-authors")
     p.add_argument("--method", required=True, help="what you did, in a few words")
     p.add_argument("--tag", action="append", default=[], help="a tag from method_tags in suite/suite.json")
-    p.add_argument("--training-regime", choices=("general", "instance_specific"),
-                   help="self-reported compiler regime: general or instance_specific")
+    p.add_argument("--training-regime", choices=("general", "instance_specific"), required=True,
+                   help="self-reported: general if the method applies unchanged to other Hamiltonians, "
+                        "instance_specific if a search or fit used this task's own unitary or error")
     p.add_argument("--source-repository", default="unpublished")
     p.add_argument("--source-revision", default="unpublished")
     p.add_argument("--agent-model", help="the AI model that helped, if any")

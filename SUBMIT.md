@@ -60,7 +60,7 @@ The format is strict, and each circuit has exactly one valid text. See [the READ
 ```sh
 uv run --frozen python cli/synth.py tasks
 uv run --frozen python cli/synth.py frontier <task id>
-uv run --frozen python cli/synth.py new <task id> <id> --gates gates.json --author @you --method "what you did" --tag trotter-product
+uv run --frozen python cli/synth.py new <task id> <id> --gates gates.json --author @you --method "what you did" --tag trotter-product --training-regime general
 ```
 
 To convert an OpenQASM 2.0 file to a JSON gate list directly, run `python cli/synth.py import-qasm circuit.qasm --out gates.json`.
@@ -104,7 +104,8 @@ Gates are H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ. Qubits 0 to `target_qubits âˆ
  "provenance": {
   "source_repository": "<where your code lives>",
   "source_revision": "<its commit>"
- }
+ },
+ "training_regime": "<general or instance_specific>"
 }
 ```
 
@@ -114,7 +115,7 @@ Gates are H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ. Qubits 0 to `target_qubits âˆ
 - Only the baselines listed in `suite/suite.json` may set `"baseline": true`.
 - The file must be written exactly as `json.dumps(doc, indent=1, ensure_ascii=False)` writes it, plus a final newline; `python verify/check_submissions_format.py --fix` rewrites it that way.
 - If an AI model or tool helped, name it in `provenance.agent_model` and `provenance.agent_harness`, not in `authors`.
-- Optionally declare `"training_regime": "general"` or `"instance_specific"` to distinguish general scalable compilers from task-specific numerical search; the board shows it as self-reported and includes it in `leaderboard.json`.
+- `training_regime` is required for a new entry: `"general"` when the method applies unchanged to other Hamiltonians, `"instance_specific"` when a search or fit used this task's own unitary or error. Tuning only a step count or a rotation precision against the verifier is still `"general"`. The board shows it as self-reported, filters on it and exports it in `leaderboard.json`; it never affects the ranking.
 - The method, any self-reported numbers and the provenance are shown on the board as declared by you. Everything ranked is recomputed by the verifier.
 
 ## 4. Check it locally

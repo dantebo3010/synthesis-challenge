@@ -880,6 +880,46 @@ def test_spacetime_volume_counts_ancillas():
     assert (res["t_count"], res["toffoli_equivalents"], res["logical_spacetime_volume"]) == (3, 0.75, 2.25)
 
 
+def _pauli_layers_by_definition(n, gates):
+    """Each rotation goes one layer after the last earlier one it anticommutes with, by direct comparison."""
+    U, rots = np.eye(1 << n, dtype=complex), []
+    for name, qs in gates:
+        if name in verify.T_GATES:
+            Z = np.diag([(-1.0) ** (i >> (n - 1 - qs[0]) & 1) for i in range(1 << n)])
+            P = U.conj().T @ Z @ U
+            rots.append((P, 1 + max((d for Q, d in rots if not np.allclose(P @ Q, Q @ P)), default=0)))
+        else:
+            U = verify.simulate_isometry(n, n, [(name, qs)])[0] @ U
+    return max((d for _, d in rots), default=0)
+
+
+def test_pauli_layers_match_the_definition():
+    rng = np.random.default_rng(5)
+    for _ in range(25):
+        gates = []
+        for _ in range(60):
+            a, b = rng.choice(3, 2, replace=False).tolist()
+            gates.append((["CNOT", "CZ"][rng.integers(2)], (a, b)) if rng.random() < 0.3
+                         else (["H", "S", "Sdg", "T", "Tdg", "X"][rng.integers(6)], (a,)))
+        assert verify.pauli_layers(3, gates) == _pauli_layers_by_definition(3, gates)
+
+
+def test_two_qubit_cost_is_reported():
+    res = verify.count_resources(3, 0, [("CNOT", (0, 1)), ("H", (1,)), ("CZ", (1, 2)), ("CNOT", (0, 1))])
+    assert (res["two_qubit_count"], res["two_qubit_depth"], res["pauli_layers"]) == (3, 3, 0)
+
+
+def test_new_entries_must_declare_a_training_regime(tmp_path):
+    src = ROOT / "submissions" / "hubbard-2x2-8q-ffft-splitting-word-choice"
+    raw = (src / "circuit.txt").read_bytes()
+    env, circ = json.loads((src / "submission.json").read_text()), verify.parse_circuit_text(raw)
+    check = lambda e, **kw: verify.check_envelope(e, src.name, circ, verify.sha256_bytes(raw), verify.load_suite(), **kw)  # noqa: E731
+    assert check(env, require_current_version=True) is None
+    del env["training_regime"]
+    assert check(env) is None  # committed entries stay valid
+    assert "training_regime is required" in check(env, require_current_version=True)
+
+
 # --- baselines ---
 
 def test_gridsynth_sequences_are_accurate_and_exact_angles_are_exact(synth):

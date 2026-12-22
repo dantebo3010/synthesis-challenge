@@ -158,7 +158,7 @@ def main(argv=None):
         print(f"Wrote {len(gates)} gates to {out_path}")
         print(f"Next step: uv run --frozen python cli/synth.py new {task['id']} <your-id> "
               f"--gates {out_path} --author @<github-login> --method \"<description>\" "
-              "--tag trotter-product --dry-run")
+              "--tag trotter-product --training-regime general --dry-run")
     return 0
 
 

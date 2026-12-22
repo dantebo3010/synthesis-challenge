@@ -87,7 +87,7 @@ def entry_row(e, rel="", *, show_tags=False):
         ratio = f"{r['error']['achieved_error'] / r['error']['epsilon_target']:.3f}"
     badges = badge_chips(e)
     lvl_cell = level_chip(e) + (f" {badges}" if badges else "")
-    tag_attr = f" data-tags='{esc(' '.join(tags))}'" if show_tags else ""
+    tag_attr = f" data-tags='{esc(' '.join(tags))}' data-regime='{_regime(e)}'" if show_tags else ""
     tag_cell = (f"<td>{''.join(f'<span class=tagpill>{esc(t)}</span>' for t in tags) or '-'}</td>"
                 if show_tags else "")
     return (f"<tr{tag_attr}>"
@@ -96,7 +96,8 @@ def entry_row(e, rel="", *, show_tags=False):
             f"<td class=num>{num(res.get('t_count', '-'))}</td>"
             f"<td class=num>{num(res.get('t_depth', '-'))}</td>"
             f"<td class=num>{num(res.get('ancillas', '-'))}</td>"
-            f"<td class=num>{num(res.get('cnot_count', '-'))}</td>"
+            f"<td class=num>{num(res.get('two_qubit_count', '-'))}</td>"
+            f"<td class=num>{num(res.get('two_qubit_depth', '-'))}</td>"
             f"<td class=num>{ratio}</td>"
             f"{tag_cell}"
             f"<td>{authors_compact([str(a) for a in authors])}</td>"
@@ -104,23 +105,43 @@ def entry_row(e, rel="", *, show_tags=False):
 
 
 TABLE_HEAD = ("<table class=board><thead><tr><th>Entry</th><th>Level</th><th class=num>T-count</th>"
-              "<th class=num>T-depth</th><th class=num>Ancillas</th><th class=num>CNOTs</th>"
+              "<th class=num>T-depth</th><th class=num>Ancillas</th><th class=num>2q gates</th><th class=num>2q depth</th>"
               "<th class=num>&epsilon;<sub>op</sub>/&epsilon;</th><th>Authors</th></tr></thead><tbody>")
 
 TAGGED_TABLE_HEAD = ("<table class=board data-filterable><thead><tr><th>Entry</th><th>Level</th><th class=num>T-count</th>"
-                     "<th class=num>T-depth</th><th class=num>Ancillas</th><th class=num>CNOTs</th>"
+                     "<th class=num>T-depth</th><th class=num>Ancillas</th><th class=num>2q gates</th><th class=num>2q depth</th>"
                      "<th class=num>&epsilon;<sub>op</sub>/&epsilon;</th><th>Method tags</th><th>Authors</th></tr></thead><tbody>")
 
+# Each .tagfilter bar filters on one row attribute; a row shows when it matches every bar.
 TAG_FILTER_SCRIPT = (
-    "<script>(function(){var bar=document.querySelector('.tagfilter'),"
-    "tbl=document.querySelector('table[data-filterable]');if(!bar||!tbl)return;"
-    "bar.addEventListener('click',function(ev){var b=ev.target.closest('button[data-tag]');"
-    "if(!b)return;var tag=b.getAttribute('data-tag');"
+    "<script>(function(){var bars=document.querySelectorAll('.tagfilter'),"
+    "tbl=document.querySelector('table[data-filterable]');if(!bars.length||!tbl)return;"
+    "bars.forEach(function(bar){bar.addEventListener('click',function(ev){"
+    "var b=ev.target.closest('button[data-tag]');if(!b)return;"
     "bar.querySelectorAll('button').forEach(function(x){x.classList.toggle('active',x===b);});"
     "tbl.querySelectorAll('tbody tr').forEach(function(tr){"
-    "var ts=(tr.getAttribute('data-tags')||'').split(' ').filter(Boolean);"
-    "tr.hidden=!!tag&&ts.indexOf(tag)===-1;});});})();</script>"
+    "tr.hidden=!Array.prototype.every.call(bars,function(f){"
+    "var want=f.querySelector('button.active').getAttribute('data-tag');"
+    "return !want||(tr.getAttribute(f.getAttribute('data-attr'))||'').split(' ').indexOf(want)!==-1;});"
+    "});});});})();</script>"
 )
+
+REGIMES = {
+    "general": "declared by the submitter: the method applies unchanged to other Hamiltonians",
+    "instance_specific": "declared by the submitter: a search or fit used this task's own unitary or error",
+}
+
+
+def _regime(e):
+    """The declared training_regime if it is one of the two known values, else an empty string."""
+    r = e["envelope"].get("training_regime")
+    return r if isinstance(r, str) and r in REGIMES else ""
+
+
+def _filter_bar(attr, label, options):
+    btns = "".join(f"<button type=button data-tag='{esc(v)}' title='{esc(tip)}'>{esc(v)}</button>" for v, tip in options)
+    return (f"<div class=tagfilter data-attr='{attr}' aria-label='Filter entries by {label}'><span>Filter by {label}:"
+            f"</span><button type=button class=active data-tag=''>All</button>{btns}</div>")
 
 
 def dataset_markup(board):
@@ -224,13 +245,12 @@ def task_page(board, tid):
     present_tags = sorted({t for e in all_entries for t in _entry_tags(e) if t in vocab})
     P.append("<h2>All entries</h2>")
     if present_tags:
-        btns = ["<button type=button class=active data-tag=''>All</button>"]
-        for t in present_tags:
-            btns.append(f"<button type=button data-tag='{esc(t)}' title='{esc(vocab[t])}'>{esc(t)}</button>")
-        P.append("<div class=tagfilter aria-label='Filter entries by method tag'>"
-                 "<span>Filter by tag:</span>" + "".join(btns) + "</div>")
+        P.append(_filter_bar("data-tags", "method tag", [(t, vocab[t]) for t in present_tags]))
+    present_regimes = [r for r in REGIMES if any(_regime(e) == r for e in all_entries)]
+    if present_regimes:
+        P.append(_filter_bar("data-regime", "self-reported regime", [(r, REGIMES[r]) for r in present_regimes]))
     P.append(TAGGED_TABLE_HEAD + "".join(entry_row(e, rel, show_tags=True) for e in all_entries) + "</tbody></table>")
-    if present_tags:
+    if present_tags or present_regimes:
         P.append(TAG_FILTER_SCRIPT)
     P.append(_close(rel))
     return "\n".join(P)

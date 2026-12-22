@@ -35,7 +35,7 @@ def sandbox(tmp_path, monkeypatch):
 
 
 def test_new_writes_a_valid_canonical_submission(sandbox, gates, capsys):
-    rc = synth.main(["new", SMOKE, "cli-entry", "--gates", str(gates), "--author", "someone", "--method", "trial",
+    rc = synth.main(["new", SMOKE, "cli-entry", "--gates", str(gates), "--author", "someone", "--method", "trial", "--training-regime", "general",
                      "--tag", "trotter-product", "--agent-model", "Claude Opus 5.5", "--agent-harness", "a tool"])
     assert rc == 0 and "passed" in capsys.readouterr().out
     d = sandbox / "submissions" / "cli-entry"
@@ -46,14 +46,14 @@ def test_new_writes_a_valid_canonical_submission(sandbox, gates, capsys):
 
 
 def test_new_rejects_bad_attribution_or_failing_circuit_without_writing(sandbox, tmp_path, gates, capsys):
-    rc = synth.main(["new", SMOKE, "bad-model", "--gates", str(gates), "--author", "someone", "--method", "trial",
+    rc = synth.main(["new", SMOKE, "bad-model", "--gates", str(gates), "--author", "someone", "--method", "trial", "--training-regime", "general",
                      "--tag", "trotter-product", "--agent-model", "a model"])
     assert rc == 1 and "version" in capsys.readouterr().out
     assert not (sandbox / "submissions" / "bad-model").exists()
 
     empty = tmp_path / "empty.json"
     empty.write_text("[]")
-    rc = synth.main(["new", SMOKE, "bad-circuit", "--gates", str(empty), "--author", "someone", "--method", "trial",
+    rc = synth.main(["new", SMOKE, "bad-circuit", "--gates", str(empty), "--author", "someone", "--method", "trial", "--training-regime", "general",
                      "--tag", "trotter-product"])
     assert rc == 1 and "FAILED:" in capsys.readouterr().out
     assert not (sandbox / "submissions" / "bad-circuit").exists()
@@ -63,10 +63,10 @@ def test_new_refuses_baseline_ids_existing_entries_and_bad_ids(sandbox, gates):
     base = verify.load_suite()["baselines"][0]
     for sid in (base, "Bad_Id"):
         with pytest.raises(SystemExit):
-            synth.main(["new", SMOKE, sid, "--gates", str(gates), "--author", "a", "--method", "m"])
+            synth.main(["new", SMOKE, sid, "--gates", str(gates), "--author", "a", "--method", "m", "--training-regime", "general"])
     (sandbox / "submissions" / "taken").mkdir()
     with pytest.raises(SystemExit):
-        synth.main(["new", SMOKE, "taken", "--gates", str(gates), "--author", "a", "--method", "m"])
+        synth.main(["new", SMOKE, "taken", "--gates", str(gates), "--author", "a", "--method", "m", "--training-regime", "general"])
 
 
 def test_preflight_refuses_uncommitted_submissions(tmp_path, monkeypatch, capsys):
@@ -260,7 +260,7 @@ def test_new_dry_run_json_training_regime_and_qasm(sandbox, tmp_path, gates, cap
     # A byte-identical second entry is flagged as a duplicate, not a co-record.
     rc = synth.main([
         "new", SMOKE, "qasm-tie", "--qasm", str(qasm_file), "--author", "@alice",
-        "--method", "tie", "--tag", "trotter-product", "--dry-run", "--json",
+        "--method", "tie", "--training-regime", "general", "--tag", "trotter-product", "--dry-run", "--json",
     ])
     assert rc == 0
     tie_out = json.loads(capsys.readouterr().out)
@@ -294,7 +294,7 @@ def test_frontier_counts_only_committed_entries_that_pass_structural_checks(tmp_
     (tmp_path / "submissions").mkdir()
     git = _git_in(tmp_path)
     git("init", "-q", "-b", "main")
-    assert synth.main(["new", SMOKE, "real-entry", "--gates", str(gates), "--author", "a", "--method", "m"]) == 0
+    assert synth.main(["new", SMOKE, "real-entry", "--gates", str(gates), "--author", "a", "--method", "m", "--training-regime", "general"]) == 0
     git("add", "-A")
     git("commit", "-q", "-m", "real")
     # A gate-free circuit with a bogus envelope, committed, and a valid-looking copy left untracked.
@@ -310,20 +310,20 @@ def test_frontier_counts_only_committed_entries_that_pass_structural_checks(tmp_
 
 
 def test_new_flags_duplicates_and_dry_run_refuses_existing_ids(sandbox, gates, capsys):
-    assert synth.main(["new", SMOKE, "first", "--gates", str(gates), "--author", "a", "--method", "m"]) == 0
+    assert synth.main(["new", SMOKE, "first", "--gates", str(gates), "--author", "a", "--method", "m", "--training-regime", "general"]) == 0
     capsys.readouterr()
-    rc = synth.main(["new", SMOKE, "second", "--gates", str(gates), "--author", "a", "--method", "m",
+    rc = synth.main(["new", SMOKE, "second", "--gates", str(gates), "--author", "a", "--method", "m", "--training-regime", "general",
                      "--dry-run", "--json"])
     out = json.loads(capsys.readouterr().out)
     assert rc == 0 and out["frontier"]["status"] == "duplicate" and out["frontier"]["ties"] == ["first"]
     assert "authoritative" in out["frontier"]["note"]
     with pytest.raises(SystemExit):
-        synth.main(["new", SMOKE, "first", "--gates", str(gates), "--author", "a", "--method", "m", "--dry-run"])
+        synth.main(["new", SMOKE, "first", "--gates", str(gates), "--author", "a", "--method", "m", "--training-regime", "general", "--dry-run"])
 
 
 def test_new_reports_unreadable_input_without_a_traceback(sandbox, tmp_path):
     with pytest.raises(SystemExit) as e:
-        synth.main(["new", SMOKE, "x", "--qasm", str(tmp_path / "missing.qasm"), "--author", "a", "--method", "m"])
+        synth.main(["new", SMOKE, "x", "--qasm", str(tmp_path / "missing.qasm"), "--author", "a", "--method", "m", "--training-regime", "general"])
     assert "cannot read" in str(e.value)
 
 
