@@ -10,6 +10,7 @@ Stdlib only: the pull-request checks import it before any environment is install
 """
 
 import hashlib
+import json
 import re
 
 CIRCUIT_FILE = "circuit.txt"
@@ -53,3 +54,25 @@ def fingerprint(hashes):
         return hashes[CIRCUIT_FILE]
     listing = "".join(f"{hashes[n]}  {n}\n" for n in sorted(hashes))
     return hashlib.sha256(listing.encode("ascii")).hexdigest()
+
+
+def unscored_tasks(suite_file):
+    """The task ids of the family members suite.json does not score. A tree without a suite has none."""
+    try:
+        with open(suite_file, encoding="utf-8") as f:
+            suite = json.load(f)
+    except FileNotFoundError:
+        return frozenset()
+    return frozenset(m["task_id"] for f in suite.get("families", []) for m in f["members"] if not m["scored"])
+
+
+def duplicate_fingerprint(circuits, unscored):
+    """The fingerprint two entries share when one is a duplicate of the other, from {file name: bytes}.
+
+    Circuits for the tasks in `unscored` are left out: they never rank, so
+    changing one does not make a new entry. The task is read from the circuit's
+    second line; one that names the wrong task is refused by the verifier.
+    """
+    scored = {n: d for n, d in circuits.items()
+              if d.split(b"\n", 2)[1:2] not in [[b"task " + t.encode()] for t in unscored]}
+    return fingerprint({n: hashlib.sha256(d).hexdigest() for n, d in (scored or circuits).items()})

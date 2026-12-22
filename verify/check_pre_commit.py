@@ -122,17 +122,17 @@ def _dumps_canonical(task_id, n_qubits, gates):
 def check_circuit_bytes(raw: bytes):
     """Return None if `raw` is a canonical synthesis-circuit 2 file, else a reason string."""
     if len(raw) > MAX_CIRCUIT_BYTES:
-        return f"circuit.txt is {len(raw)} bytes, over the {MAX_CIRCUIT_BYTES}-byte cap"
+        return f"the file is {len(raw)} bytes, over the {MAX_CIRCUIT_BYTES}-byte cap"
     if not raw.isascii():
-        return "circuit.txt must be ASCII"
+        return "the file must be ASCII"
     if b"\r" in raw:
-        return "circuit.txt must use LF line endings"
+        return "the file must use LF line endings"
     if not raw.endswith(b"\n"):
-        return "circuit.txt must end with a newline"
+        return "the file must end with a newline"
     text = raw.decode("ascii")
     lines = text[:-1].split("\n")
     if len(lines) < 3:
-        return "circuit.txt needs the three header lines"
+        return "the file needs the three header lines"
     if lines[0] != CIRCUIT_MAGIC:
         return f"line 1: expected {CIRCUIT_MAGIC!r}"
     task_id = lines[1][5:] if lines[1].startswith("task ") else ""

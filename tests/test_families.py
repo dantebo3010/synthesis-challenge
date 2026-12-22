@@ -285,6 +285,8 @@ def test_a_symlinked_or_malformed_member_is_refused(entry, tmp_path):
     text = p.read_text()
     p.write_text(text + "\n")
     assert reason(entry).startswith("circuit.4q.txt: line")
+    p.write_text(text[:-1])
+    assert reason(entry) == "circuit.4q.txt: the file must end with a newline"
     p.unlink()
     (tmp_path / "elsewhere.txt").write_text(text)
     p.symlink_to(tmp_path / "elsewhere.txt")
@@ -433,7 +435,9 @@ def test_member_circuits_get_the_circuit_size_cap():
     assert check_added_blobs.size_cap("submissions/a/circuit.8q.bin", 1, big, 2)[0] == 1
 
 
-def test_a_family_is_a_duplicate_only_if_every_circuit_is(entry, repo, capsys):
+def test_a_family_is_a_duplicate_only_if_every_scored_circuit_is(entry, repo, suite_dir, monkeypatch):
+    monkeypatch.setattr(check_pr_duplicates, "SUITE_FILE", str(suite_dir / "suite.json"))
+    shutil.copytree(suite_dir, repo / "suite")
     commit(repo)
     git(repo, "branch", "-f", "main")
     copy_dir = repo / "submissions" / "chain-copy"
@@ -444,9 +448,20 @@ def test_a_family_is_a_duplicate_only_if_every_circuit_is(entry, repo, capsys):
     on_base = check_pr_duplicates.base_circuits(str(repo), "main")
     found = check_pr_duplicates.base_collisions(check_pr_duplicates.fingerprints(mine), on_base)
     assert found == [("submissions/chain-copy/", "submissions/chain-a/")]
+    assert "same circuit at every scored size" in check_pr_duplicates.verdict([], 1, {}, found)[1][0]
     assert any("duplicate" in p for p in check_submission_tree.problems(repo))
-    mine["submissions/chain-copy/circuit.4q.txt"] += b"0 T\n"
+    # An unscored circuit does not make a new entry.
+    p = copy_dir / "circuit.2q.txt"
+    p.write_bytes(p.read_bytes() + b"0 T\n")
+    mine["submissions/chain-copy/circuit.2q.txt"] = p.read_bytes()
+    assert check_pr_duplicates.base_collisions(check_pr_duplicates.fingerprints(mine), on_base) == found
+    assert any("at every scored size" in p for p in check_submission_tree.problems(repo))
+    # A scored one does.
+    p = copy_dir / "circuit.4q.txt"
+    p.write_bytes(p.read_bytes() + b"0 T\n")
+    mine["submissions/chain-copy/circuit.4q.txt"] = p.read_bytes()
     assert check_pr_duplicates.base_collisions(check_pr_duplicates.fingerprints(mine), on_base) == []
+    assert check_submission_tree.problems(repo) == []
 
 
 def test_an_entry_that_moves_nothing_is_flagged(entry, repo, tmp_path, monkeypatch, capsys):

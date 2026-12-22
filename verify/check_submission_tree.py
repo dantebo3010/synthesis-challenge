@@ -8,7 +8,6 @@ Exit 0 if the tree is clean, 1 otherwise. Standard library only.
 """
 
 import argparse
-import hashlib
 import pathlib
 import re
 import sys
@@ -23,7 +22,7 @@ def problems(root: pathlib.Path):
     out = []
     if not sub.is_dir():
         return ["submissions/ is missing"]
-    seen_circuits = {}
+    unscored, seen_circuits = layout.unscored_tasks(root / "suite" / "suite.json"), {}
     for p in sorted(sub.iterdir()):
         rel = p.relative_to(root).as_posix()
         if p.is_symlink():
@@ -52,10 +51,11 @@ def problems(root: pathlib.Path):
                     out.append(f"{qrel}: not a regular file")
             circuits = [q for q in children if layout.is_circuit(q.name) and q.is_file() and not q.is_symlink()]
             if circuits:
-                fp = layout.fingerprint({q.name: hashlib.sha256(q.read_bytes()).hexdigest() for q in circuits})
+                fp = layout.duplicate_fingerprint({q.name: q.read_bytes() for q in circuits}, unscored)
                 crel = circuits[0].relative_to(root).as_posix() if len(circuits) == 1 else rel
                 if fp in seen_circuits:
-                    out.append(f"{crel}: byte-identical duplicate of {seen_circuits[fp]} (same SHA-256)")
+                    out.append(f"{crel}: byte-identical duplicate of {seen_circuits[fp]} "
+                               + ("(same SHA-256)" if len(circuits) == 1 else "at every scored size"))
                 else:
                     seen_circuits[fp] = crel
     return out

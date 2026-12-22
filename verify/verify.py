@@ -254,7 +254,7 @@ def parse_strict_json(raw: bytes, what: str = ENVELOPE_FILE, max_bytes: int = MA
     return obj
 
 
-def parse_circuit_text(raw: bytes):
+def parse_circuit_text(raw: bytes, what: str = CIRCUIT_FILE):
     """Parse circuit.txt, accepting only its one canonical spelling.
 
     The body has two kinds of line. A run line "<q> <letters>" is a maximal run
@@ -273,21 +273,22 @@ def parse_circuit_text(raw: bytes):
     parsed reproduces it byte for byte, so no second spelling can exist.
 
     Returns {"task_id", "n_qubits", "gates"} with gates as [name, q] or
-    [name, q0, q1]. Raises ValueError naming the first offending line. The
-    gate cap and the dense-op cap are checked later, against the task.
+    [name, q0, q1]. Raises ValueError naming the first offending line, or `what` when
+    the file as a whole is at fault. The gate cap and the dense-op cap are
+    checked later, against the task.
     """
     if len(raw) > MAX_CIRCUIT_BYTES:
-        raise ValueError(f"{CIRCUIT_FILE} is {len(raw)} bytes, over the {MAX_CIRCUIT_BYTES}-byte cap")
+        raise ValueError(f"{what} is {len(raw)} bytes, over the {MAX_CIRCUIT_BYTES}-byte cap")
     if not raw.isascii():
-        raise ValueError(f"{CIRCUIT_FILE} must be ASCII")
+        raise ValueError(f"{what} must be ASCII")
     if b"\r" in raw:
-        raise ValueError(f"{CIRCUIT_FILE} must use LF line endings")
+        raise ValueError(f"{what} must use LF line endings")
     if not raw.endswith(b"\n"):
-        raise ValueError(f"{CIRCUIT_FILE} must end with a newline")
+        raise ValueError(f"{what} must end with a newline")
     text = raw.decode("ascii")
     lines = text[:-1].split("\n")
     if len(lines) < 3:
-        raise ValueError(f"{CIRCUIT_FILE} needs the three header lines")
+        raise ValueError(f"{what} needs the three header lines")
     if lines[0] != CIRCUIT_MAGIC:
         raise ValueError(f"line 1: expected {CIRCUIT_MAGIC!r}")
     if not lines[1].startswith("task ") or not TASK_ID_RE.fullmatch(lines[1][5:]):
@@ -1017,7 +1018,7 @@ def read_family_entry(path, sub_id: str, env: dict, suite: dict, *, require_curr
         if isinstance(raw, str):
             raise ValueError(raw)
         try:
-            circuit = parse_circuit_text(raw)
+            circuit = parse_circuit_text(raw, "the file")
         except ValueError as e:
             raise ValueError(f"{name}: {e}") from None
         if circuit["task_id"] != m["task_id"]:

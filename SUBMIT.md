@@ -191,7 +191,7 @@ The rules are on the board's Rules page and in the [README](README.md#what-count
 
 A [family entry](#family-entries) has a figure on each axis at each size, the worst of that size's members, and nothing is summed across sizes. Sizes marked unscored are verified and shown, but never count.
 - **Record:** no other entry is at least as good on every axis at every scored size and better on one.
-- **Significant record:** against one frontier point, it clears the 5% bar at one scored size or more, and at every other scored size T-count and T-depth are each at most 5% worse. It uses no more ancillas than that point at any scored size.
+- **Significant record:** against one frontier point, it clears the 5% bar at one scored size or more, and at every other scored size T-count and T-depth are each at most 5% worse. That point uses no more ancillas than the entry at any scored size.
 
 **T-depth** is counted on the raw circuit in submitted gate order (no commutation or simplification): each qubit carries a counter starting at 0, `T` and `Tdg` increment it by 1, single-qubit Cliffords leave it unchanged, and every `CNOT`/`CZ` sets both qubits' counters to their maximum. T-depth is the largest final counter.
 
