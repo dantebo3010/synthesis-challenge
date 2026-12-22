@@ -436,11 +436,51 @@ def test_branch_commit_dates_never_reach_the_board(tmp_path, smoke_circuit, monk
     git("checkout", "-q", "main")
     git("merge", "-q", "--no-ff", "pr-b", "-m", "merge b", date="2026-01-04T10:00:00Z")
 
-    board = site_data.load_board(root)
+    out = tmp_path / "site"
+    board = build.build(out, root=root)
     assert board["merged_order"] == ["pr-a", "pr-b"]
     ea, eb = board["entries"]["pr-a"], board["entries"]["pr-b"]
     assert ea["merged_at"] == "2026-01-02T10:00:00Z" and eb["merged_at"] == "2026-01-04T10:00:00Z"
     assert "circuit_changed_at" not in ea and "circuit_changed_at" not in eb
+
+    # Entry pages render Merged at alongside Merge order.
+    page_a = (out / "entries" / "pr-a.html").read_text()
+    page_b = (out / "entries" / "pr-b.html").read_text()
+    assert "<dt>Merged at</dt><dd><time datetime='2026-01-02T10:00:00Z'>2026-01-02T10:00:00Z</time></dd>" in page_a
+    assert "<dt>Merged at</dt><dd><time datetime='2026-01-04T10:00:00Z'>2026-01-04T10:00:00Z</time></dd>" in page_b
+
+    # leaderboard.json and leaderboard.csv both export merged_at.
+    lb = json.loads((out / "leaderboard.json").read_text())
+    by_id = {r["submission_id"]: r for r in lb["entries"]}
+    assert by_id["pr-a"]["merged_at"] == "2026-01-02T10:00:00Z"
+    assert by_id["pr-b"]["merged_at"] == "2026-01-04T10:00:00Z"
+
+    csv_rows = {r["submission_id"]: r for r in csv.DictReader(io.StringIO((out / "leaderboard.csv").read_text()))}
+    assert csv_rows["pr-a"]["merged_at"] == "2026-01-02T10:00:00Z"
+    assert csv_rows["pr-b"]["merged_at"] == "2026-01-04T10:00:00Z"
+
+    # feed.xml emits valid RFC 2822 <pubDate> elements matching merged_at.
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    rss = ET.fromstring((out / "feed.xml").read_text())
+    items = rss.findall("./channel/item")
+    assert len(items) == 2
+    pub_dates = [it.findtext("pubDate") for it in items]
+    assert pub_dates == ["Sun, 04 Jan 2026 10:00:00 GMT", "Fri, 02 Jan 2026 10:00:00 GMT"]
+    assert [parsedate_to_datetime(p).strftime("%Y-%m-%dT%H:%M:%SZ") for p in pub_dates] == [
+        "2026-01-04T10:00:00Z", "2026-01-02T10:00:00Z",
+    ]
+
+
+def test_exports_omit_pubdate_and_merged_at_row_when_outside_git(built):
+    out, _ = built
+    entry_html = (out / "entries" / "alpha-entry.html").read_text()
+    assert "<dt>Merged at</dt>" not in entry_html
+    assert "<pubDate>" not in (out / "feed.xml").read_text()
+    lb = json.loads((out / "leaderboard.json").read_text())
+    assert all(r["merged_at"] is None for r in lb["entries"])
+    csv_rows = list(csv.DictReader(io.StringIO((out / "leaderboard.csv").read_text())))
+    assert all(r["merged_at"] == "" for r in csv_rows)
 
 
 def _png_chunks(png):

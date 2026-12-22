@@ -270,6 +270,8 @@ def entry_page(board, sid):
                  f"{esc(json.dumps(env['self_reported'], sort_keys=True))}</dd>")
     if e.get("merge_index") is not None:
         P.append(f"<dt>Merge order</dt><dd>{e['merge_index'] + 1} of {len(board['merged_order'])}</dd>")
+    if e.get("merged_at"):
+        P.append(f"<dt>Merged at</dt><dd><time datetime='{esc(e['merged_at'])}'>{esc(e['merged_at'])}</time></dd>")
     P.append("</dl>")
     if e.get("note_md"):
         P.append(f"<h2>Write-up</h2><div class=note>{md_to_html(e['note_md'])}</div>")
