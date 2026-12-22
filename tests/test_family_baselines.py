@@ -77,9 +77,9 @@ def test_the_tuner_tries_more_steps_when_no_precision_fits_at_the_fewest(monkeyp
     assert best is not None and best[2] > 3 and "steps=3: no precision passes" in lines[0]
 
 
-def test_every_family_baseline_names_a_family_and_is_listed():
+def test_every_family_has_a_baseline_and_every_one_is_listed():
     named = {json.loads((d / verify.ENVELOPE_FILE).read_text())["family_id"] for d in COMMITTED}
-    assert named and named <= {f["id"] for f in SUITE["families"]}
+    assert named == {f["id"] for f in SUITE["families"]}
     assert {d.name for d in COMMITTED} <= set(SUITE["baselines"])
 
 
