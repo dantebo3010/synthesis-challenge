@@ -8,8 +8,10 @@ The circuit grammar is strict (ASCII, LF line endings, one space between
 fields, no blank lines or comments), so each circuit has exactly one valid
 spelling and the SHA-256 of circuit.txt's bytes is its fingerprint. Two
 submissions with the same fingerprint are one circuit filed twice. A family
-entry has one fingerprint for all its circuits (layout.fingerprint), so it is a
-duplicate only if every member's circuit is the same.
+entry has one fingerprint for its circuits at every scored size
+(layout.duplicate_fingerprint), so it is a duplicate only if all of those are
+the same. Which sizes are scored is read from this checkout's suite.json, never
+from the submitted one.
 
 This runs on a submission PR and compares the fingerprint of every submission
 whose circuits the PR adds or changes with:
@@ -60,6 +62,7 @@ import tempfile
 import layout
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+SUITE_FILE = os.path.join(os.path.dirname(_HERE), "suite", "suite.json")
 
 # Copied from verify.SUBMISSION_ID_RE rather than imported: verify.py needs
 # numpy and scipy, and this check must run before they are installed.
@@ -108,10 +111,11 @@ def fingerprints(blobs):
     for path, data in blobs.items():
         directory, name = path.rsplit("/", 1)
         if name == layout.CIRCUIT_FILE:
-            entries[path] = {name: fingerprint(data)}
+            entries[path] = {name: data}
         else:
-            entries.setdefault(directory + "/", {})[name] = fingerprint(data)
-    return {where: layout.fingerprint(hashes) for where, hashes in entries.items()}
+            entries.setdefault(directory + "/", {})[name] = data
+    unscored = layout.unscored_tasks(SUITE_FILE)
+    return {where: layout.duplicate_fingerprint(circuits, unscored) for where, circuits in entries.items()}
 
 
 def changed_circuits(root, base):
@@ -327,6 +331,11 @@ def collisions(mine, others):
     return found
 
 
+def _same(path):
+    """How a colliding entry matches; fingerprints() names a family entry by its directory."""
+    return "same circuit at every scored size" if path.endswith("/") else "same SHA-256"
+
+
 def verdict(found, pr_number, prs, on_base=()):
     """Return (exit code, lines to print) for the collisions found.
 
@@ -340,12 +349,12 @@ def verdict(found, pr_number, prs, on_base=()):
     for path, other in on_base:
         code = 1
         lines.append(
-            f"::error::{path} is byte-identical to {other}, already on the board (same SHA-256); "
+            f"::error::{path} is byte-identical to {other}, already on the board ({_same(path)}); "
             f"a circuit is submitted once"
         )
     for c in sorted(found, key=lambda c: (c["number"], c["path"])):
         who = prs.get(c["number"], {}).get("author", "?")
-        what = f"{c['path']} is byte-identical to open PR #{c['number']} by {who} as {c['other_path']} (same SHA-256)"
+        what = f"{c['path']} is byte-identical to open PR #{c['number']} by {who} as {c['other_path']} ({_same(c['path'])})"
         if pr_number <= 0 or c["number"] < pr_number:
             code = 1
             if pr_number <= 0:
