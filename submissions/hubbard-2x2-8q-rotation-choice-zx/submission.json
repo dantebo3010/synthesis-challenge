@@ -11,7 +11,7 @@
   "@MathysRennela"
  ],
  "method": {
-  "name": "the circuit of submissions/hubbard-2x2-8q-term-order-rotation-choice passed through ZX-calculus phase teleportation (Kissinger and van de Wetering, arXiv:1903.10477) and basic gate-level optimisation, as implemented in PyZX 0.10.9",
+  "name": "the circuit of submissions/hubbard-2x2-8q-term-order-rotation-choice passed once through ZX-calculus phase teleportation (Kissinger and van de Wetering, arXiv:1903.10477), which removes 14 T gates, then PyZX 0.10.9's basic gate-level optimisation, which gives the T-depth reduction",
   "tags": [
    "t-optimization",
    "peephole-optimization"

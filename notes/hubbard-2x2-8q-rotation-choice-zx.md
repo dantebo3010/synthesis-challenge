@@ -1,4 +1,4 @@
-# ZX-calculus phase teleportation over the rotation-choice circuit
+# ZX-calculus phase teleportation and a gate-level pass over the rotation-choice circuit
 
 ## Approach
 
@@ -21,4 +21,8 @@ What differs from the paper: the paper reports its gains on arithmetic and bench
 
 T-count 5,998, T-depth 3,242, no ancillas, verified error 9.20e-4, the same error as the input. Against `submissions/hubbard-2x2-8q-term-order-rotation-choice/` (6,012 and 3,424), that is 14 fewer T gates (0.2%) and 5.3% less T-depth.
 
-The same passes were run on the circuits of three other entries, on the Heisenberg and Hubbard 1x4 tasks. They saved 26 T gates or fewer each, and raised the T-depth by 11 to 13%. So the T-depth gain here depends on how the input's gates were ordered, not on the passes themselves. The method is cheap and general, but on circuits built from gridsynth words it mainly moves T-depth, and in either direction.
+The two passes contribute differently. Phase teleportation alone gives 5,998 and 3,417: it removes the 14 T gates and only 7 layers of T-depth. The gate-level pass gives the T-depth: run alone, with no ZX step, it gives 6,004 and 3,245, which already clears the 5% bar, and 8 of the 14 T gates. So this is mainly a gate-reordering entry, with a small T-count gain from teleportation.
+
+The passes were applied once. A second application to the submitted circuit gives 5,998 and 3,205, another 37 layers (1.1%), so the circuit is not a fixed point of its own method.
+
+The T-depth gain is not specific to this input. On `submissions/hubbard-2x2-8q-term-order-search/` the same passes take 8,144 and 4,546 to 8,144 and 4,233, a 6.9% cut with no T gates saved, so the gain looks like a property of this task's term layout. On other tasks the passes raise the T-depth: `submissions/hubbard-1x4-8q-term-order-search-fanout1/` goes from 6,440 to 7,322 layers (13.7% worse, no T gates saved) and `submissions/heisenberg-10q-multirate-error-budget/` from 3,510 to 3,963 (12.9% worse, 26 T gates saved). The method is cheap and general, but on circuits built from gridsynth words it mainly moves T-depth, and in either direction.
