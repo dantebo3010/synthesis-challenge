@@ -92,9 +92,9 @@ def check_text(text):
 def check_circuit_bytes(data):
     """None when a circuit uses LF line endings and ends with a newline, else a short reason."""
     if b"\r" in data:
-        return "CRLF or CR line endings; circuit.txt must use LF"
+        return "CRLF or CR line endings; the file must use LF"
     if not data.endswith(b"\n"):
-        return "no trailing newline; circuit.txt must end with a newline"
+        return "no trailing newline; the file must end with a newline"
     return None
 
 
