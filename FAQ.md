@@ -16,7 +16,7 @@ The rules are in the [README](README.md#what-counts), and the verifier in `verif
 
 **How is T-depth counted?** On the gates in the order you submit them, with no commutation or simplification. Each qubit has a counter, T and Tdg add one to it, and every CNOT or CZ sets both its qubits' counters to the larger of the two. T-depth is the largest final counter. Reordering commuting gates can therefore change your T-depth without changing the unitary, and the v0.1 rules allow it.
 
-**Are Clifford gates free?** They are not ranked, but the total gate cap and the dense-op cap apply. The receipt reports them.
+**Are Clifford gates free?** They are not ranked, but the total gate cap and the dense-op cap apply. The receipt and the board report the two-qubit gate count and depth.
 
 **What are the ancilla rules?** Any qubit above the target qubits is an ancilla. It starts in |0⟩ and must return to |0⟩, and leakage counts towards the error. There is no measurement, so ancillas are uncomputed unitarily. Each task sets its own ancilla cap.
 
@@ -26,7 +26,7 @@ The rules are in the [README](README.md#what-counts), and the verifier in `verif
 
 **Can I submit to the H₂ task?** Yes. It is a smoke test: entries there can be valid and can be records, but never significant records.
 
-**Can I use randomised methods, or numerical search on one instance?** Yes, as long as you submit one fixed circuit. Declare a search tuned to the instance as `"training_regime": "instance_specific"`.
+**Can I use randomised methods, or numerical search on one instance?** Yes, as long as you submit one fixed circuit. Every new entry declares its `training_regime`, and a search tuned to the instance is `"instance_specific"`. The board shows and filters on it, and never ranks by it.
 
 **Must I publish my code?** No, but `provenance` has fields for a repository and a commit, and a note that lets others rebuild the circuit is worth more to them than the circuit alone.
 

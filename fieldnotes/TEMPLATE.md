@@ -5,7 +5,7 @@ author: "@your-handle"
 task: "<task-id>"
 ---
 
-<!-- Copy this file to fieldnotes/YYYY-MM-DD-<slug>.md, fill in the frontmatter with your own handle, date and task, replace every section below, and delete this comment before opening your pull request. The prose check refuses a fieldnote that still contains it. -->
+<!-- Copy this file to fieldnotes/YYYY-MM-DD-<slug>.md, fill in the frontmatter with your own handle, date and task (several task ids are separated by commas), replace every section below, and delete this comment before opening your pull request. The prose check refuses a fieldnote that still contains it. -->
 
 ## Hypothesis and setup
 

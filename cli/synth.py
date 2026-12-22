@@ -2,6 +2,7 @@
 
     python cli/synth.py tasks [--json]
     python cli/synth.py frontier <task-id> [--json]
+    python cli/synth.py targets [<task-id>] [--json]
     python cli/synth.py import-qasm <file.qasm> [--out gates.json]
     python cli/synth.py new <task-id> <id> (--gates gates.json | --qasm circuit.qasm)
         --author @you --method "what you did" [--tag T ...]
@@ -346,6 +347,86 @@ def cmd_frontier(args):
     return 0
 
 
+def significance_points(task_id, entries):
+    """The points a new entry on the task is measured against: the baselines and the significant records.
+
+    Replays the entries in merge order, as the board does (see verify/frontier.py).
+    """
+    sys.path.insert(0, str(ROOT / "site"))
+    import site_data
+
+    task, _ = verify.load_task(task_id)
+    entries = [{**e, "task_role": task["role"]} for e in entries]
+    order = {sid: i for i, sid in enumerate(site_data._git_added_order(ROOT))}
+    merged = sorted((e for e in entries if not e["baseline"]),
+                    key=lambda e: (order.get(e["submission_id"], len(order)), e["submission_id"]))
+    _, points = frontier.replay([e for e in entries if e["baseline"]], merged, verify.load_suite()["significance_bar"])
+    return frontier.board_order(points)
+
+
+def targets(entries, points, max_ancillas, bar):
+    """What a new entry has to reach, per ancilla budget k.
+
+    `advance` lists the frontier with ancillas <= k: a circuit with k ancillas
+    moves the frontier unless one of these matches or beats it on both axes.
+    `significant` lists boxes: T-count and T-depth at or under both limits
+    clears the bar against `witness`. `sure` says the whole box also moves the
+    frontier; if it is false, a circuit in the box still has to be checked
+    against `advance`.
+    """
+    bar = frontier.exact_bar(bar)
+    out = {}
+    for k, cell in frontier.cell_frontiers(entries, max_ancillas).items():
+        boxes = []
+        for p in points:
+            t, d, anc = frontier.vector(p)
+            if anc > k:
+                continue
+            for axis, max_t, max_d in (("t_count", (1 - bar) * t, (1 + bar) * d),
+                                       ("t_depth", (1 + bar) * t, (1 - bar) * d)):
+                corner = (int(max_t), int(max_d), k)  # both are positive, so int() rounds down
+                boxes.append({"axis": axis, "max_t_count": corner[0], "max_t_depth": corner[1],
+                              "witness": p["submission_id"],
+                              "sure": not any(frontier.weakly_dominates(frontier.vector(e), corner) for e in cell)})
+        out[k] = {"advance": [{"submission_id": e["submission_id"], "t_count": e["resources"]["t_count"],
+                               "t_depth": e["resources"]["t_depth"], "ancillas": e["resources"]["ancillas"]}
+                              for e in cell], "significant": boxes}
+    return out
+
+
+def cmd_targets(args):
+    suite = verify.load_suite()
+    wanted = [verify.load_task(args.task_id)[0]["id"]] if args.task_id else [t["id"] for t in suite["tasks"]]
+    by_task = _scan_task_entries(ROOT, task_id=args.task_id)
+    result = []
+    for tid in wanted:
+        task, _ = verify.load_task(tid)
+        points = significance_points(tid, by_task[tid]) if task["role"] == "scored" else []
+        result.append({"task_id": tid, "role": task["role"],
+                       "cells": targets(by_task[tid], points, task["max_ancillas"], suite["significance_bar"])})
+    if args.json:
+        print(json.dumps({"significance_bar": suite["significance_bar"], "note": LOCAL_NOTE, "tasks": result}, indent=1))
+        return 0
+    print(f"({LOCAL_NOTE})")
+    for r in result:
+        print(f"\n{r['task_id']} ({r['role']})")
+        budgets = list(r["cells"])
+        for k, cell in r["cells"].items():
+            if k and cell == r["cells"][k - 1]:
+                continue
+            same = next((j for j in budgets[k + 1:] if r["cells"][j] != cell), budgets[-1] + 1) - 1
+            print(f"  {k} ancillas" if same == k else f"  {k} to {same} ancillas")
+            print("    to move the frontier, beat each of these on T-count or T-depth:")
+            for e in cell["advance"]:
+                print(f"      T={e['t_count']:>7,}  D={e['t_depth']:>7,}  {e['submission_id']}")
+            if cell["significant"]:
+                print("    for a significant record, reach both limits of any line:")
+            for b in cell["significant"]:
+                print(f"      T<={b['max_t_count']:>6,}  D<={b['max_t_depth']:>6,}  against {b['witness']}"
+                      + ("" if b["sure"] else "  (and move the frontier)"))
+    return 0
+
+
 def cmd_import_qasm(args):
     raw = _read_input(args.qasm)
     try:
@@ -393,9 +474,8 @@ def cmd_new(args):
         "artifact": {"kind": "synthesis-circuit", "path": verify.CIRCUIT_FILE,
                      "sha256": verify.sha256_bytes(text.encode("ascii"))},
         "provenance": {"source_repository": args.source_repository, "source_revision": args.source_revision},
+        "training_regime": args.training_regime,
     }
-    if args.training_regime:
-        env["training_regime"] = args.training_regime
     if args.agent_model:
         env["provenance"]["agent_model"] = args.agent_model
     if args.agent_harness:
@@ -574,7 +654,7 @@ def cmd_preflight(args):
                       "your own open PR, rerun with PR=<N> (make) or --pr-number <N>")
         else:
             for name, script, extra in run_pr_checks.plan(argparse.Namespace(
-                    root=str(ROOT), base=base, author=args.author.lstrip("@") or "unknown", pr_number=pr_number,
+                    root=str(ROOT), base=base, author=args.author.lstrip("@"), pr_number=pr_number,
                     repo=REPO, body_file=body.name)):
                 if name in ("duplicates", "authorship", "prose"):  # these need GitHub or the PR itself
                     continue
@@ -613,6 +693,11 @@ def main(argv=None):
     p.add_argument("--json", action="store_true", help="output machine-readable JSON")
     p.set_defaults(fn=cmd_frontier)
 
+    p = sub.add_parser("targets", help="show what a new entry has to reach to move the frontier or clear the bar")
+    p.add_argument("task_id", nargs="?")
+    p.add_argument("--json", action="store_true", help="output machine-readable JSON")
+    p.set_defaults(fn=cmd_targets)
+
     p = sub.add_parser("import-qasm", help="convert an OpenQASM 2.0 Clifford+T file to a JSON gate list")
     p.add_argument("qasm", help="path to an OpenQASM 2.0 file")
     p.add_argument("--out", help="output JSON path (prints to stdout if omitted)")
@@ -627,8 +712,9 @@ def main(argv=None):
     p.add_argument("--author", action="append", required=True, help="GitHub handle; repeat for co-authors")
     p.add_argument("--method", required=True, help="what you did, in a few words")
     p.add_argument("--tag", action="append", default=[], help="a tag from method_tags in suite/suite.json")
-    p.add_argument("--training-regime", choices=("general", "instance_specific"),
-                   help="self-reported compiler regime: general or instance_specific")
+    p.add_argument("--training-regime", choices=("general", "instance_specific"), required=True,
+                   help="self-reported: general if the method applies unchanged to other Hamiltonians, "
+                        "instance_specific if a search or fit used this task's own unitary or error")
     p.add_argument("--source-repository", default="unpublished")
     p.add_argument("--source-revision", default="unpublished")
     p.add_argument("--agent-model", help="the AI model that helped, if any")

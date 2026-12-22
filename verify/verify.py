@@ -20,7 +20,8 @@ one gate per line). The verifier:
      a two-qubit gate sets both counters to their maximum, gates are taken in
      submitted order; T-depth is the largest final counter),
      ancillas, Clifford/CNOT counts, total depth) on the raw circuit, plus the
-     unranked Toffoli-equivalents (T-count / 4, the measurement-assisted
+     unranked two-qubit count and depth, Pauli layers (see pauli_layers),
+     Toffoli-equivalents (T-count / 4, the measurement-assisted
      Toffoli cost; a unitary Toffoli costs 7 T) and block-level logical
      space-time volume (total qubits x T-count / 4, not qubits x depth).
   4. Evolves the 2^{n_target} clean-ancilla input columns |x>|0^{n_anc}> in
@@ -381,6 +382,56 @@ def count_dense_ops(n_qubits: int, gates) -> int:
     return count + sum(has_h)
 
 
+def pauli_layers(n_qubits: int, gates) -> int:
+    """Layers of mutually commuting pi/8 rotations in the Pauli-based form of the circuit (arXiv:1808.02892).
+
+    Pulling every Clifford to the end turns each T into a pi/8 rotation about a
+    Pauli. In submitted order, each rotation goes one layer after the last
+    earlier one it anticommutes with. Unranked: it assumes measurement and
+    feed-forward, which the gate set does not have.
+
+    Paulis are 2n-bit integers, x bits above z bits; signs do not affect
+    commutation. `basis` is a linear basis of the rotations so far in which the
+    vectors labelled j or later span every rotation in layer j or later. A
+    Pauli anticommutes with one of those rotations exactly when it
+    anticommutes with one of those vectors, so at most 2n vectors are examined
+    per T gate and the cost is linear in the gate count.
+    """
+    n = n_qubits
+    low = (1 << n) - 1
+    X = [1 << (n + q) for q in range(n)]  # images of X_q and Z_q under the Cliffords so far
+    Z = [1 << q for q in range(n)]
+    basis = [None] * (2 * n)  # by leading bit: (label, vector, vector with x and z swapped)
+    layers = 0
+    for name, qs in gates:
+        q = qs[0]
+        if name in T_GATES:
+            v = Z[q]
+            layer = 1 + max((b[0] for b in basis if b and (v & b[2]).bit_count() & 1), default=0)
+            layers = max(layers, layer)
+            while v:  # insert v, keeping the vector with the later label at each leading bit
+                lead = v.bit_length() - 1
+                held = basis[lead]
+                if held is None:
+                    basis[lead] = (layer, v, (v >> n) | ((v & low) << n))
+                    break
+                if layer > held[0]:
+                    basis[lead] = (layer, v, (v >> n) | ((v & low) << n))
+                    layer = held[0]
+                v ^= held[1]
+        elif name == "H":
+            X[q], Z[q] = Z[q], X[q]
+        elif name in ("S", "Sdg"):
+            X[q] ^= Z[q]
+        elif name == "CNOT":
+            X[q] ^= X[qs[1]]
+            Z[qs[1]] ^= Z[q]
+        elif name == "CZ":
+            X[q] ^= Z[qs[1]]
+            X[qs[1]] ^= Z[q]
+    return layers
+
+
 def count_resources(n_qubits: int, n_ancillas: int, gates):
     """Exact integer resource counts, pinned-definition T-depth and total depth."""
     t_count = 0
@@ -390,6 +441,7 @@ def count_resources(n_qubits: int, n_ancillas: int, gates):
     # Per-qubit DAG layers for total depth and T-depth
     depth_q = [0] * n_qubits
     t_depth_q = [0] * n_qubits
+    depth_2q = [0] * n_qubits
 
     for name, qs in gates:
         if len(qs) == 1:
@@ -406,6 +458,7 @@ def count_resources(n_qubits: int, n_ancillas: int, gates):
             depth_q[q0] = depth_q[q1] = d
             td = max(t_depth_q[q0], t_depth_q[q1])
             t_depth_q[q0] = t_depth_q[q1] = td
+            depth_2q[q0] = depth_2q[q1] = max(depth_2q[q0], depth_2q[q1]) + 1
             if name == "CNOT":
                 cnot_count += 1
             else:
@@ -419,6 +472,10 @@ def count_resources(n_qubits: int, n_ancillas: int, gates):
         "clifford_count": clifford_1q + cnot_count + cz_count,
         "cnot_count": cnot_count,
         "cz_count": cz_count,
+        # Reported, never ranked: the Clifford cost that the ranked axes leave out.
+        "two_qubit_count": cnot_count + cz_count,
+        "two_qubit_depth": max(depth_2q, default=0),
+        "pauli_layers": pauli_layers(n_qubits, gates),
         "total_gates": len(gates),
         "circuit_depth": max(depth_q, default=0),
         # Reported in resource-estimation units, never ranked. Four T gates
@@ -839,6 +896,10 @@ def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, 
         return f"artifact must be {{'kind': 'synthesis-circuit', 'path': {CIRCUIT_FILE!r}, ...}}"
     if art.get("sha256") != artifact_sha256:
         return f"artifact.sha256 does not match {CIRCUIT_FILE}"
+    # A rule for new entries only, like the current version: committed entries are immutable.
+    if require_current_version and env.get("baseline") is not True and "training_regime" not in env:
+        return ("training_regime is required: \"general\" for a method that applies unchanged to other Hamiltonians, "
+                "or \"instance_specific\" when a search or fit used this task's own unitary or error")
     return None
 
 

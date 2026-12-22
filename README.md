@@ -47,7 +47,9 @@ The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `s
 
 ## Scope
 
-The board measures unitary, ancilla-light compilation of product-formula-sized circuits. Measurement, feed-forward, catalysis and mixed-unitary (probabilistic) synthesis are outside the gate set, and qubitization or LCU methods do not fit under the 12-qubit cap. Error is measured on the full qubit space, a deliberate worst case: a method that is exact only in the physical particle-number sector gets no credit for that. Receipts also report Toffoli-equivalents, T-count / 4 (the measurement-assisted Toffoli cost; a unitary Toffoli costs 7 T), and a logical space-time volume, total qubits × T-count / 4 (not qubits × depth); neither is ranked.
+v0.1 ranks circuits for six specific small instances. It does not show how a method scales: a circuit can win by using a property of one small instance that larger members of its family lack. [`fieldnotes/`](fieldnotes/) has a dated note on where this happens.
+
+The board measures unitary, ancilla-light compilation of product-formula-sized circuits. Measurement, feed-forward, catalysis and mixed-unitary (probabilistic) synthesis are outside the gate set, and qubitization or LCU methods do not fit under the 12-qubit cap. Error is measured on the full qubit space, a deliberate worst case: a method that is exact only in the physical particle-number sector gets no credit for that. Receipts also report Toffoli-equivalents, T-count / 4 (the measurement-assisted Toffoli cost; a unitary Toffoli costs 7 T), and a logical space-time volume, total qubits × T-count / 4 (not qubits × depth). They also report the two-qubit gate count and depth, and Pauli layers: the layers of commuting π/8 rotations left when every Clifford is pulled to the end ([arXiv:1808.02892](https://arxiv.org/abs/1808.02892)), which assumes measurement and feed-forward. None of these is ranked.
 
 ## A submission
 
@@ -85,7 +87,7 @@ uv run --frozen pytest -q
 
 A submission pull request adds exactly one new `submissions/<id>/` directory (plus an optional matching `notes/<id>.md` write-up) and touches nothing else; an entry is never edited or deleted after merge, and a correction is a new submission. Its author must be listed in `authors`. Dated research notes on attempts, including abandoned approaches, go in `fieldnotes/` in their own pull request. CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
 
-- scope: one new submission (plus optional `notes/<id>.md`), and never submission data together with trusted code;
+- scope: one new submission (plus optional `notes/<id>.md`), and never submission data together with trusted code, except a maintainer changing the suite together with its baselines;
 - authorship: GitHub handles only, the PR author listed, no model or tool named as an author (declare AI help in `provenance.agent_model`), follow-up `notes/<id>.md` PRs restricted to `<id>`'s authors, and baselines only from maintainers;
 - duplicates: no circuit byte-identical to one on `main` or in another open pull request;
 - size and content: plain text only, under the per-file caps (32 KiB for notes);
@@ -106,6 +108,7 @@ It then verifies each added submission with the base branch's verifier and suite
 | `starter/` | minimal end-to-end starter script and quickstart guide |
 | `baselines/` | the script that tunes and rebuilds the baselines |
 | `submissions/` | every entry, baselines included |
+| `recipes/` | scripts that rebuild some entries byte for byte, checked by the tests |
 | `calibration/` | the cap calibration script |
 | `tests/` | verifier, hostile-input, frontier, check, baseline and site tests |
 

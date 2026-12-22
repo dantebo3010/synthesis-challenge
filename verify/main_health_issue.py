@@ -33,10 +33,10 @@ MARKER = "<!-- synthesis-main-health -->"
 TITLE = "main is failing its checks"
 BOT = "github-actions[bot]"
 # Workflow files under .github/workflows/ that judge main, in display order.
-WORKFLOWS = ("pr-checks", "hygiene", "site")
+WORKFLOWS = ("pr-checks", "hygiene", "site", "reverify")
 # The events that run them on main. A fork's pull request can also come from a
 # branch named main; its runs carry the pull_request event and are not read.
-EVENTS = ("push", "workflow_dispatch")
+EVENTS = ("push", "schedule", "workflow_dispatch")
 FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 MAX_LOG_LINES = 15
 
@@ -67,14 +67,12 @@ def failing_streak(runs):
 
 
 def log_lines(repo, run_id):
-    """The failed jobs' error lines. Best effort: a missing log must not hide the failure."""
+    """The failed steps' error lines. Best effort: a missing log must not hide the failure."""
     lines = []
     try:
-        jobs = json.loads(gh("api", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
-        for job in jobs:
-            if job["conclusion"] in FAILED:
-                lines += diagnosis.summary(gh("api", f"repos/{repo}/actions/jobs/{job['id']}/logs"))
-    except (subprocess.CalledProcessError, OSError, ValueError, KeyError) as e:
+        # Not `gh api .../logs`: gh 2.100 refuses a response with terminal escapes, which pytest's colours are.
+        lines = diagnosis.summary(gh("run", "view", str(run_id), "--repo", repo, "--log-failed"))
+    except (subprocess.CalledProcessError, OSError, ValueError) as e:
         print(f"could not read the log of run {run_id}: {e}")
     return [line for line in lines if not line.startswith("ok ")][-MAX_LOG_LINES:]
 
