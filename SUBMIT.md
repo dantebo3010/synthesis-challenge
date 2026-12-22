@@ -13,6 +13,8 @@ Look at the task's frontier first: `uv run --frozen python cli/synth.py frontier
 - **It opens an ancilla cell.** Each task shows a frontier per ancilla budget (`ancillas ≤ k`). Matching an entry with fewer ancillas is a record, though never significant on that ground alone.
 - **It explains itself.** A `notes/<id>.md` that says what was done and why it works, with code others can run, lets the next person build on it.
 
+One kind of entry is welcome even when it loses: a public compiler run as it is, declared `"general"`. The gap to the tuned entries shows what the tuning is worth. File at most one per compiler and task, and name the compiler, its version and its settings in the note. [`spikes/public_compilers.py`](spikes/public_compilers.py) runs three of them.
+
 If an idea did not beat the frontier, a [fieldnote](#write-ups-and-fieldnotes-optional) is the better contribution: it saves others from repeating it.
 
 ## Contribute with an AI agent
