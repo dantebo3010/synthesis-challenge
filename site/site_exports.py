@@ -126,6 +126,8 @@ def llms_txt(board):
              "> Clifford+T circuits for Hamiltonian evolution, verified to epsilon = 1e-3 and ranked per task on "
              "a Pareto frontier of T-count, T-depth and ancillas.", "",
              f"- Leaderboard data: {SITE_URL}/leaderboard.json and {SITE_URL}/leaderboard.csv",
+             "  (`merged_at` is when the entry's directory first appeared on main, in UTC; a time earlier than "
+             "the previous entry's is raised to it, so times never go backwards in merge order.)",
              f"- Rules: {SITE_URL}/rules.html",
              f"- Source and submissions: {REPO_ROOT}", "", "## Tasks", ""]
     lines += [f"- {tid}: {SITE_URL}/tasks/{tid}.html" for tid in board["tasks"]]

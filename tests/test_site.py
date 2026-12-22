@@ -9,6 +9,7 @@ import pytest
 import baselines
 import build
 import site_data
+import site_exports
 import verify
 from test_verifier import SMOKE, valid_envelope
 
@@ -470,6 +471,54 @@ def test_branch_commit_dates_never_reach_the_board(tmp_path, smoke_circuit, monk
     assert [parsedate_to_datetime(p).strftime("%Y-%m-%dT%H:%M:%SZ") for p in pub_dates] == [
         "2026-01-04T10:00:00Z", "2026-01-02T10:00:00Z",
     ]
+
+
+def test_shallow_clone_leaves_merged_at_unset(tmp_path, smoke_circuit, monkeypatch):
+    """A shallow clone would give every entry the boundary commit's time, so merged_at stays unset there."""
+    import os
+    import subprocess
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    root.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.org", "HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+
+    def git(*a, date=None):
+        e = dict(env, **({"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}))
+        subprocess.run(["git", *a], check=True, capture_output=True, env=e)
+
+    git("-C", str(root), "init", "-q", "-b", "main")
+    git("-C", str(root), "commit", "-q", "--allow-empty", "-m", "start", date="2026-01-01T00:00:00Z")
+    add(root, "pr-a", smoke_circuit)
+    git("-C", str(root), "add", "-A")
+    git("-C", str(root), "commit", "-q", "-m", "a", date="2026-01-02T10:00:00Z")
+    git("-C", str(root), "commit", "-q", "--allow-empty", "-m", "later", date="2026-01-05T10:00:00Z")
+
+    full = site_data.load_board(root)
+    assert full["entries"]["pr-a"]["merged_at"] == "2026-01-02T10:00:00Z"
+
+    clone = tmp_path / "shallow"
+    git("clone", "-q", "--depth", "1", root.resolve().as_uri(), str(clone))
+    assert site_data._git_is_shallow(clone)
+    board = site_data.load_board(clone)
+    assert board["merged_order"] == ["pr-a"]
+    assert board["entries"]["pr-a"]["merge_index"] == 0
+    assert "merged_at" not in board["entries"]["pr-a"]
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("2026-01-02T10:00:00", "Fri, 02 Jan 2026 10:00:00 GMT"),  # naive: taken as UTC
+    ("2026-01-02T12:00:00+02:00", "Fri, 02 Jan 2026 10:00:00 GMT"),  # offset: converted to UTC
+    ("2026-01-02T10:00:00Z", "Fri, 02 Jan 2026 10:00:00 GMT"),
+    ("2026-01-02", "Fri, 02 Jan 2026 00:00:00 GMT"),  # date only: midnight UTC
+    (__import__("datetime").date(2026, 1, 2), None),  # not a string
+    ("", None),
+    ("   ", None),
+    (None, None),
+    ("not a date", None),
+])
+def test_rfc2822_pub_date(value, expected):
+    assert site_exports._rfc2822_pub_date(value) == expected
 
 
 def test_exports_omit_pubdate_and_merged_at_row_when_outside_git(built):

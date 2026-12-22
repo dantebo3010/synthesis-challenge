@@ -135,10 +135,13 @@ def _git_submission_history(root: pathlib.Path):
     under its name.
 
     Outside a git checkout (a test tree) both are empty and ids sort by name;
-    a git failure inside a checkout fails the build.
+    a git failure inside a checkout fails the build. In a shallow clone the
+    truncated history would give entries the boundary commit's time, so
+    `times` is empty there and `merged_at` stays unset, as outside git.
     """
     if not (root / ".git").exists():
         return [], {}
+    shallow = _git_is_shallow(root)
     out = subprocess.run(
         ["git", "-C", str(root), "log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
          "--reverse", "--diff-filter=A", "--name-only", "--format=COMMIT %cI", "--", "submissions/*/submission.json"],
@@ -162,7 +165,13 @@ def _git_submission_history(root: pathlib.Path):
             sid = parts[1]
             order.append(sid)
             times[sid] = {"merged_at": cur_time}
-    return order, times
+    return order, ({} if shallow else times)
+
+
+def _git_is_shallow(root: pathlib.Path) -> bool:
+    out = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+                         check=True, capture_output=True, text=True).stdout
+    return out.strip() == "true"
 
 
 def _git_added_order(root: pathlib.Path):

@@ -300,6 +300,9 @@ def rules_page(board):
              "increment that qubit's counter by 1, single-qubit Cliffords leave counters unchanged, and every "
              "<code>CNOT</code> or <code>CZ</code> sets both operands' counters to their maximum. T-depth is the "
              "largest final counter.</p>")
+    P.append("<h2>Merged at</h2><p>The UTC time the entry's directory first appeared on <code>main</code>, "
+             "shown on entry pages and exported as <code>merged_at</code>. A time earlier than the previous "
+             "entry's is raised to it, so times never go backwards in merge order.</p>")
     P.append("<h2>Board-advancing</h2><p>A record when it merged that did not merely tie an earlier entry, so "
              "it moved the frontier. The flag stays after the entry is beaten.</p>")
     P.append(f"<h2>Significant record</h2><p>Board-advancing at merge, and against a point of its significance "
