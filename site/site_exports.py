@@ -1,6 +1,8 @@
 """Machine-readable exports: leaderboard JSON and CSV, stats, feed, sitemap, robots and llms.txt."""
 
 import csv
+from datetime import datetime, timezone
+from email.utils import format_datetime
 import io
 import json
 from xml.sax.saxutils import escape
@@ -8,6 +10,21 @@ from xml.sax.saxutils import escape
 from site_render import REPO_ROOT, SITE_NAME, SITE_URL
 
 AXES = ("t_count", "t_depth", "ancillas", "cnot_count", "clifford_count", "total_gates")
+
+
+def _rfc2822_pub_date(iso_str):
+    """Format an ISO 8601 UTC string as an RFC 2822 GMT date for RSS <pubDate>, or None."""
+    if not isinstance(iso_str, str) or not iso_str.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(iso_str.strip())
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return format_datetime(dt, usegmt=True)
 
 
 def leaderboard_rows(board):
@@ -37,6 +54,7 @@ def leaderboard_rows(board):
             "numerical_upper_bound": err.get("numerical_upper_bound"),
             "authors": [str(a) for a in env.get("authors", [])] if isinstance(env.get("authors"), list) else [],
             "merge_index": e.get("merge_index"),
+            "merged_at": e.get("merged_at"),
         })
     return rows
 
@@ -83,9 +101,11 @@ def feed_xml(board):
     items = []
     for sid in reversed(board["merged_order"][-50:]):
         e = board["entries"][sid]
+        pub = _rfc2822_pub_date(e.get("merged_at"))
+        pub_tag = f"<pubDate>{escape(pub)}</pubDate>" if pub else ""
         items.append(f"<item><title>{escape(sid)} ({escape(e['level'].replace('_', ' '))})</title>"
                      f"<link>{SITE_URL}/entries/{escape(sid)}.html</link><guid>{SITE_URL}/entries/{escape(sid)}.html</guid>"
-                     + "</item>")
+                     + pub_tag + "</item>")
     return ('<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>'
             f"<title>{SITE_NAME}</title><link>{SITE_URL}/</link><description>New entries</description>"
             + "".join(items) + "</channel></rss>\n")
@@ -106,6 +126,8 @@ def llms_txt(board):
              "> Clifford+T circuits for Hamiltonian evolution, verified to epsilon = 1e-3 and ranked per task on "
              "a Pareto frontier of T-count, T-depth and ancillas.", "",
              f"- Leaderboard data: {SITE_URL}/leaderboard.json and {SITE_URL}/leaderboard.csv",
+             "  (`merged_at` is when the entry's directory first appeared on main, in UTC; a time earlier than "
+             "the previous entry's is raised to it, so times never go backwards in merge order.)",
              f"- Rules: {SITE_URL}/rules.html",
              f"- Source and submissions: {REPO_ROOT}", "", "## Tasks", ""]
     lines += [f"- {tid}: {SITE_URL}/tasks/{tid}.html" for tid in board["tasks"]]
