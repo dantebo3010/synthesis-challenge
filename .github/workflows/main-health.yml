@@ -15,10 +15,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: main-health
-  cancel-in-progress: false
-
 jobs:
   report:
     # A pull request's run is never a run of main, even from a fork's branch named main.
@@ -27,6 +23,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.head_branch == 'main' &&
       contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event)))
+    # On the job, not the workflow: a skipped run must not replace a pending one.
+    concurrency:
+      group: main-health
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -29,6 +29,11 @@ class FakeGitHub:
         if "-X" in args:
             self.writes.append((args[args.index("-X") + 1], args[3], args[4:], input_text))
             return "{}"
+        if args[:2] == ("run", "view"):
+            assert args[2].isdigit() and args[3:] == ("--repo", REPO, "--log-failed")
+            if "/logs" in self.broken:
+                raise subprocess.CalledProcessError(1, "gh")
+            return self.log
         url = args[1]
         if any(part in url for part in self.broken):
             raise subprocess.CalledProcessError(1, "gh")
@@ -36,10 +41,6 @@ class FakeGitHub:
             return json.dumps({"workflow_runs": self.runs.get(m[1], []) if m[2] == "push" else []})
         if "/issues?" in url:
             return json.dumps(self.issues)
-        if url.endswith("/logs"):
-            return self.log
-        if "/jobs?" in url:
-            return json.dumps({"jobs": [{"id": 1, "conclusion": "failure"}, {"id": 2, "conclusion": "skipped"}]})
         raise AssertionError(url)
 
 
@@ -53,6 +54,12 @@ def github(monkeypatch):
         return fake
 
     return install
+
+
+def test_a_skipped_run_cannot_replace_a_pending_one():
+    """A run skipped by the job's `if` still joins a workflow-level concurrency group, which keeps one pending run."""
+    text = (ROOT / ".github" / "workflows" / "main-health.yml").read_text()
+    assert "\nconcurrency:" not in text and "\n    concurrency:\n      group: main-health\n" in text
 
 
 GREEN = {w: [run(1, "success")] for w in M.WORKFLOWS}
