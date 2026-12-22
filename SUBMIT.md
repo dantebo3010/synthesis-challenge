@@ -6,7 +6,7 @@ New here? [`starter/`](starter/) runs the whole loop on the smoke task, and the 
 
 ## What makes a submission interesting
 
-Look at the task's frontier first: `uv run --frozen python cli/synth.py frontier <task id>`, or its page on the board.
+Look at the task's frontier first: `uv run --frozen python cli/synth.py frontier <task id>`, or its page on the board. `cli/synth.py targets <task id>` turns it into numbers to aim for: per ancilla budget, the entries to beat and the T-count and T-depth that clear the 5% bar.
 
 - **It moves the frontier.** An entry is worth filing when no existing entry matches or beats it on all three of T-count, T-depth and ancillas. A dominated circuit can still be valid, but it adds nothing to the board.
 - **It clears the 5% bar.** A significant record cuts T-count or T-depth by at least 5% while the other rises by at most 5%, against one point of the significance frontier that uses no more ancillas. A large gain on one axis bought with more than 5% on the other is a record, not a significant record.
@@ -26,7 +26,7 @@ My GitHub login: <login>
 Find a cheaper Clifford+T circuit for this Synthesis Challenge task.
 
 1. Read AGENTS.md and SUBMIT.md, and follow them. Read the task's file under suite/tasks/.
-2. Run `uv run --frozen python cli/synth.py frontier <task id> --json`. Read the notes/ files of the
+2. Run `uv run --frozen python cli/synth.py frontier <task id> --json`, and the same with `targets`. Read the notes/ files of the
    entries on that frontier, and fieldnotes/, so that you do not repeat what was tried.
 3. Propose two or three approaches, with the gain you expect from each, and wait for my choice.
 4. Build the circuit as a gate list. Check it with `uv run --frozen python cli/synth.py new ... --dry-run`.
@@ -154,7 +154,8 @@ The pull request checks refuse a PR that:
 ## Write-ups and fieldnotes (optional)
 
 - **Entry write-up (`notes/<id>.md`):** a short UTF-8 Markdown note (up to 32 KiB) explaining how `<id>` was synthesized, rendered on the entry's page. Add it alongside `submissions/<id>/` or in a follow-up PR opened by one of `<id>`'s authors.
-- **Fieldnotes (`fieldnotes/YYYY-MM-DD-<slug>.md`):** dated Markdown notes (up to 32 KiB) on failed, abandoned, or exploratory synthesis attempts, rendered on the board's Fieldnotes page. Start with YAML frontmatter crediting your GitHub handle (`title`, `date`, `author: "@your-handle"`, `task`; one lowercase `key: value` per line, each key once), and note the method/settings tried, the error and cost reached, why it was abandoned, and what would make a retry worthwhile.
+- **Rebuild recipe (`recipes/<id>.py`):** a short script that builds the merged entry again, byte for byte. The tests check it and the entry's page links to it. See [`recipes/`](recipes/).
+- **Fieldnotes (`fieldnotes/YYYY-MM-DD-<slug>.md`):** dated Markdown notes (up to 32 KiB) on failed, abandoned, or exploratory synthesis attempts, rendered on the board's Fieldnotes page. Start with YAML frontmatter crediting your GitHub handle (`title`, `date`, `author: "@your-handle"`, `task` with one task id or several separated by commas; one lowercase `key: value` per line, each key once), and note the method/settings tried, the error and cost reached, why it was abandoned, and what would make a retry worthwhile.
 - Only the authors of an entry may later change or remove its `notes/<id>.md`, and only a fieldnote's author may change or remove that fieldnote (its `author:` line never changes).
 - Both `notes/` and `fieldnotes/` are checked by `verify/check_prose.py`: cite only paths that exist in the repository (or pin an external repository), leave no placeholder comments or checklist scaffolding, and never cite gitignored outputs.
 
