@@ -120,7 +120,6 @@ Gates are H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ. Qubits 0 to `target_qubits âˆ
 - `training_regime` is required for a new entry. It says what you chose by looking at this task's own unitary or error, including by running the verifier:
   - `"general"`: nothing, or only the number of steps and one rotation precision shared by the whole circuit. Everything else follows from a rule that applies unchanged to other Hamiltonians. Example: a standard fourth-order Suzuki formula, with the precision loosened until the circuit only just passes.
   - `"instance_specific"`: anything else. Example: a term order found by annealing against the exact Trotter error. Fitted splitting coefficients, separate precisions for different rotations and searched gate words count too.
-  - Picking one of several variants (formula order, group order, a threshold from a grid) by its error on this task, or by whether it passes, is `"instance_specific"`, however short the list. Picking by a rule that never looks at the task's unitary or error, such as the fewest rotations at a given number of steps, is `"general"`.
   - Merged entries keep what they declared before this rule, so some that would now be `"general"` say `"instance_specific"`.
   - The board shows the value as self-reported, filters on it and exports it in `leaderboard.json`; it never affects the ranking.
 - The method, any self-reported numbers and the provenance are shown on the board as declared by you. Everything ranked is recomputed by the verifier.
