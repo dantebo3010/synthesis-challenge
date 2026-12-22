@@ -167,16 +167,16 @@
    "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.heisenberg-chain-10q-f1-t0.4-eps1e-3": {
-   "sha256": "36b5434c9c188146e18bf9038c480c57b36b191c0dcacf7e6a2c359b32a5f1c9",
+   "sha256": "9aaae8c25dfe1ee067729cb6c02845cffaacc6f5051d1572ad39b326d8d8e49f",
    "track": "lattice-evolution",
    "role": "family",
    "target_qubits": 10,
    "max_ancillas": 2,
    "max_gates": 400000,
    "max_dense_ops": [
-    3400,
-    1600,
-    750
+    5800,
+    2300,
+    1100
    ],
    "num_terms": 37,
    "t": 0.4,
@@ -186,16 +186,16 @@
    "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.heisenberg-chain-10q-f2-t0.4-eps1e-3": {
-   "sha256": "92e7d3d3f5e2cbdd1796d0e85b50cf67f8eb77d5ae395f1874c6296a208b8de7",
+   "sha256": "c8df1db704a003f3ef3f5b8534cd3ef9ca393a75c898b473a130730284df87fd",
    "track": "lattice-evolution",
    "role": "family",
    "target_qubits": 10,
    "max_ancillas": 2,
    "max_gates": 400000,
    "max_dense_ops": [
-    3400,
-    1600,
-    750
+    5800,
+    2300,
+    1100
    ],
    "num_terms": 37,
    "t": 0.4,
@@ -205,16 +205,16 @@
    "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.heisenberg-chain-10q-f3-t0.4-eps1e-3": {
-   "sha256": "4e6658ad46e32b408d6fe6062280e267783eb632cb0be170e6af7f792ba70c22",
+   "sha256": "ca49f18c54f253cb8b925aeef5201030ad64a602a7edcb05e2e0bdc3b97a226e",
    "track": "lattice-evolution",
    "role": "family",
    "target_qubits": 10,
    "max_ancillas": 2,
    "max_gates": 400000,
    "max_dense_ops": [
-    3400,
-    1600,
-    750
+    5800,
+    2300,
+    1100
    ],
    "num_terms": 37,
    "t": 0.4,
@@ -269,16 +269,16 @@
    "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.hubbard-chain-10q-t0.97-eps1e-3": {
-   "sha256": "51140d5dd509f64ac122f625802e8fbb7e93b773bce40df0767bd468a602baad",
+   "sha256": "b5e428a0ce6c01ee691c223cb03f133f23044fa8cab5f91dd517fae007688721",
    "track": "lattice-evolution",
    "role": "family",
    "target_qubits": 10,
    "max_ancillas": 2,
    "max_gates": 400000,
    "max_dense_ops": [
-    3400,
-    1600,
-    750
+    5800,
+    2300,
+    1100
    ],
    "num_terms": 32,
    "t": 0.97,

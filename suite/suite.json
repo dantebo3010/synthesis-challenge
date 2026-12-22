@@ -125,7 +125,7 @@
   }
  ],
  "dense_op_caps_status": "set at the v0.1 freeze from calibrate_caps.py on the pinned ubuntu-24.04 runner (image 20261129.29.1, calibrate-caps run 50767059930): with the 400000-gate cap, a worst-case circuit at full width verifies within 60 s; each cap is about 20% below the measured value and rounded down",
- "tasks_manifest_sha256": "a046eae0f9862cd82aeb69bb84eef888de8dd89057313560912fd04356b8c8ea",
+ "tasks_manifest_sha256": "4101130000737304b42ce362796c96e967d99647714c0d3f703d0ce348a42bbe",
  "baselines": [
   "baseline-h2-4q-commuting-groups",
   "baseline-h2-4q-parity-ancillas",
@@ -169,6 +169,7 @@
    "track": "lattice-evolution",
    "role": "scored",
    "status": "draft",
+   "dense_op_caps_status": "measured by calibrate_caps.py on the pinned ubuntu-24.04 runner (image 20261129.29.1, calibrate-caps run 51172424245): the 10-qubit caps, for 0, 1 and 2 ancillas, are about 20% below the lowest measured value and rounded down; the caps at smaller sizes are far below theirs",
    "suite_version": "0.2.0",
    "model": "heisenberg_chain",
    "t": 0.4,
@@ -298,9 +299,9 @@
      "max_ancillas": 2,
      "max_gates": 400000,
      "max_dense_ops": [
-      3400,
-      1600,
-      750
+      5800,
+      2300,
+      1100
      ],
      "field_seed": [
       2018,
@@ -328,9 +329,9 @@
      "max_ancillas": 2,
      "max_gates": 400000,
      "max_dense_ops": [
-      3400,
-      1600,
-      750
+      5800,
+      2300,
+      1100
      ],
      "field_seed": [
       2018,
@@ -358,9 +359,9 @@
      "max_ancillas": 2,
      "max_gates": 400000,
      "max_dense_ops": [
-      3400,
-      1600,
-      750
+      5800,
+      2300,
+      1100
      ],
      "field_seed": [
       2018,
@@ -387,6 +388,7 @@
    "track": "lattice-evolution",
    "role": "scored",
    "status": "draft",
+   "dense_op_caps_status": "measured by calibrate_caps.py on the pinned ubuntu-24.04 runner (image 20261129.29.1, calibrate-caps run 51172424245): the 10-qubit caps, for 0, 1 and 2 ancillas, are about 20% below the lowest measured value and rounded down; the caps at smaller sizes are far below theirs",
    "suite_version": "0.2.0",
    "model": "hubbard_chain",
    "t": 0.97,
@@ -429,9 +431,9 @@
      "max_ancillas": 2,
      "max_gates": 400000,
      "max_dense_ops": [
-      3400,
-      1600,
-      750
+      5800,
+      2300,
+      1100
      ]
     }
    ]
