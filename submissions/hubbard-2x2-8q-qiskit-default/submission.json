@@ -1,0 +1,32 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.26-eps1e-3@0.1.0"
+ ],
+ "submission_id": "hubbard-2x2-8q-qiskit-default",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "Qiskit 2.6.3 with default settings on a second-order Suzuki formula, 8 steps",
+  "tags": [
+   "trotter-product",
+   "peephole-optimization"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "8a29028c0f90da7341452998577eace156a2df7108e6228d44021e411e7c4050"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "ec7be33a878719ae562c996f9eefedf7c9818117",
+  "agent_model": "Claude Opus 5.6",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "general"
+}

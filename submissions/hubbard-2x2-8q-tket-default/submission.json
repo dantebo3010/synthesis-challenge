@@ -1,0 +1,33 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.26-eps1e-3@0.1.0"
+ ],
+ "submission_id": "hubbard-2x2-8q-tket-default",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "TKET (pytket 2.18.6) with default settings on a second-order Suzuki formula, 8 steps",
+  "tags": [
+   "trotter-product",
+   "peephole-optimization",
+   "phase-gadget-optimization"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "e035abc284d44b6828fb02056b3e17a9345c4829bb133d87696675a4b99e3156"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "ec7be33a878719ae562c996f9eefedf7c9818117",
+  "agent_model": "Claude Opus 5.6",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "general"
+}
