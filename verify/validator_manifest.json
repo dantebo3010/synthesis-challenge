@@ -12,6 +12,7 @@
     ".github/ISSUE_TEMPLATE/config.yml": "edb5b5c3df11e6e963d7ecff1148bfe6027e93c7707f088994e330cfdc2b465b",
     ".github/ISSUE_TEMPLATE/idea.yml": "1a36d48dfe47a476e43690397c9b1556da659946b094e7b0620094c29cd7773f",
     ".github/ISSUE_TEMPLATE/submission-help.yml": "93d183c20d8a800c50d2dac259acbf13440825f525a77008012546bff4855e84",
+    ".github/dependabot.yml": "bc0b0608a6c4d65ed3a51cfa3d680e5280a47cf9550c02d065c602e8f9678a09",
     ".github/pull_request_template.md": "ade5561c5282f5b8a6b14b97a136230a8a4cda85eb0b8017c41a1202a3c9fb6f",
     ".github/workflows/calibrate-caps.yml": "026d375f5744797375f23f7f59d094a9f258986b015f5dd722eab08c5684c6d8",
     ".github/workflows/drift.yml": "a6294e73d4b42212744bf451abcba9fdd63f7ee8621cbd46d63aea9958fde3fb",
@@ -57,11 +58,6 @@
     "site/site_og_image.py": "b7e0a607d4c6207779876acb4f380ed54eaf497d3fdd0492068b11ad61956d08",
     "site/site_pages.py": "2ee0dc34a73518e01b3a285d56ea9fb1081debb8a75edd62f79273e62971108f",
     "site/site_refs.py": "af8d995ff175bf2d7a770e7380afe41a4827b0de16784a8413ed3299510ded7c",
-    "site/site_render.py": "4b0b4847de35a4794fa5c95730012d19ac804b1ddd870815620dee3674029339",
-  
-    ".github/dependabot.yml": "c4aed7cf542077ddebd4225bd9462b024643d6506768b97223fca500137ad1db"
+    "site/site_render.py": "4b0b4847de35a4794fa5c95730012d19ac804b1ddd870815620dee3674029339"
+  }
 }
-}
-
-
-
