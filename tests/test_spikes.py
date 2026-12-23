@@ -7,6 +7,7 @@ import sys
 
 import numpy as np
 import pytest
+from scipy.linalg import expm
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "spikes"))
@@ -14,6 +15,7 @@ import extsim  # noqa: E402
 import oracles as o  # noqa: E402
 import rotation_track  # noqa: E402
 import verify  # noqa: E402
+from hamiltonian import hamiltonian_matrix  # noqa: E402
 
 TERMS = [("XZ", 0.5), ("YY", -0.3), ("ZI", 0.2), ("IX", -0.7), ("YZ", 0.1), ("II", 0.4)]
 
@@ -162,3 +164,113 @@ def test_rotation_circuits_reproduce_the_exact_trotter_error():
         e = verify.phase_invariant_isometry_error(V, np.arange(16), verify.target_unitary(task))["achieved_error"]
         assert e == pytest.approx(f.error(task["t"], steps, order), rel=1e-6)
         assert extsim.resources(4, ops)["rotations"] == f.rotations(steps, order)
+
+
+# --- error bounds, ancillas and public compilers ---
+
+def small_chain(n=4, seed=0):
+    import size_scaling
+    groups = size_scaling.heisenberg(n, seed)[2]["even-odd"]
+    return groups, [hamiltonian_matrix(n, g) for g in groups]
+
+
+@pytest.mark.parametrize("order", (2, 4))
+def test_the_commutator_bound_holds_and_is_not_vacuous(order):
+    import error_bounds as eb
+    _, parts = small_chain()
+    H = sum(parts)
+    factors = eb.symmetric(parts) if order == 2 else eb.suzuki4(parts)
+    bound = eb.FormulaBound(factors, H, (order, order + 1))
+    for t in (0.05, 0.2, 0.4):
+        S = np.eye(16)
+        for B in factors:
+            S = expm(-1j * t * B) @ S
+        exact = np.linalg.norm(S - expm(-1j * t * H), 2)
+        spectral, pauli = bound(t)
+        assert exact <= spectral <= pauli
+        assert spectral <= 20 * exact
+
+
+def test_the_bound_of_an_incomplete_formula_does_not_vanish():
+    import error_bounds as eb
+    _, parts = small_chain()
+    # Dropping a factor leaves an error of first order in t, which the bound must show.
+    assert eb.FormulaBound(parts[:-1], sum(parts), (2,))(0.1)[0] > 0.1 * np.linalg.norm(parts[-1], 2) * 0.99
+
+
+def test_pauli_norm_and_terms():
+    import error_bounds as eb
+    terms = [("XYI", 0.7), ("IZZ", -0.3), ("YIY", 0.2)]
+    H = hamiltonian_matrix(3, terms)
+    assert abs(eb.pauli_norm(H) - 1.2) < 1e-12
+    assert dict(eb.pauli_terms(H, 3)) == pytest.approx(dict(terms))
+
+
+def test_full_adder_turns_three_equal_rotations_into_two():
+    import hamming_weight as hw
+    x, add = 0.3, hw.full_adder(0, 1, 2, 3)
+    assert hw.t_count(add) == 4
+    V = hw.isometry(4, 3, add)
+    z = lambda q: 1 - 2 * (np.arange(16) >> (3 - q) & 1)  # noqa: E731
+    middle = np.exp(-0.5j * x * (z(2) + 2 * z(3)))
+    weight = np.array([bin(i).count("1") for i in range(8)])
+    assert np.abs(V.conj().T @ (middle[:, None] * V) - np.diag(np.exp(-0.5j * x * (3 - 2 * weight)))).max() < 1e-12
+
+
+def test_axis_words_give_controlled_rotations():
+    import hamming_weight as hw
+    x = 0.1
+    t, word = min(hw.controlled_pool(x, hw.AxisWords(late=8), (15, 16)), key=lambda p: p[0])
+    V = hw.isometry(2, 2, hw.relabel(word, {"q": 1}))
+    assert t == hw.t_count(word) <= 32
+    assert np.abs(V[:2, :2] - np.eye(2)).max() < 1e-12  # exactly the identity on |0>
+    assert np.linalg.norm(V[2:, 2:] - np.diag(np.exp([-0.5j * x, 0.5j * x])), 2) < 1e-2
+
+
+@pytest.mark.parametrize("ancilla", (None, 2))
+def test_exchange_bond(ancilla):
+    import exchange_ancilla as ex
+    import hamming_weight as hw
+    from baselines import GridSynth
+    synth, x = GridSynth(), 0.3
+    gates = ex.bond(0, 1, x, lambda a, q: [[g, q] for g in synth.synthesize_rz(a, 1e-6)], ancilla)
+    n = 2 if ancilla is None else 3
+    V = hw.isometry(n, 2, gates)[::1 if ancilla is None else 2]
+    H = hamiltonian_matrix(2, [("XX", 1), ("YY", 1), ("ZZ", 1)])
+    assert abs(abs(np.trace(expm(0.5j * x * H) @ V)) / 4 - 1) < 1e-9
+
+
+def test_public_compiler_input_is_the_controlled_evolution():
+    import public_compilers as pc
+    task = {"controlled": True, "system_qubits": 2, "target_qubits": 3, "t": 0.3,
+            "terms": [["II", 0.4], ["XY", 0.2], ["ZZ", -0.5], ["YI", 0.3]]}
+    H = hamiltonian_matrix(3, pc.target_terms(task))
+    assert pc.distance(expm(-0.3j * H), task) < 1e-12
+    assert 1e-9 < pc.trotter_error(task, pc.target_terms(task), 40) < 1e-4
+
+
+@pytest.mark.parametrize("angle", [1.0, 1e-3, 1e-7, 1e-9])
+def test_distance_from_identity_keeps_its_digits(angle):
+    import error_bounds as eb
+
+    V = np.exp(0.7j) * np.diag(np.exp(np.array([-0.5j, 0.5j]) * angle))
+    assert eb.distance_from_identity(V) == pytest.approx(2 * np.sin(angle / 4), rel=1e-6)
+
+
+def test_hamming_weight_phases_every_rotation_of_the_2x2_circuit():
+    import hamming_weight as hw
+    sid, segments = hw.CIRCUITS["2x2"]
+    text = (hw.ROOT / "submissions" / sid / verify.CIRCUIT_FILE).read_bytes()
+    gates = [[g[0], *g[1:]] for g in verify.parse_circuit_text(text)["gates"]]
+    layers = [layer for block in segments(gates) for layer in block]
+    assert [len(layer) for layer in layers] == [4] * 10
+    phased = sum(hw.t_count([gates[i] for i in run]) for layer in layers for run in layer.values())
+    assert hw.t_count(gates) - phased == 64  # the exact Fourier transforms
+
+
+def test_hamming_weight_search_predicts_the_error_with_shared_ancillas():
+    import hamming_weight as hw
+    r = hw.Rebuild(*hw.CIRCUITS["2x2"])
+    r.search(0, 2, log=lambda *a, **k: None)
+    seen = verify.verify_circuit({"task_id": r.task["id"], "n_qubits": r.n + 2, "gates": r.build()})
+    assert r.whole_error() == pytest.approx(seen["error"]["achieved_error"], rel=1e-2)

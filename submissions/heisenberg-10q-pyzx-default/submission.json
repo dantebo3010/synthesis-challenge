@@ -1,0 +1,33 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.heisenberg-10q-uncontrolled-t0.11-eps1e-3@0.1.0"
+ ],
+ "submission_id": "heisenberg-10q-pyzx-default",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "PyZX 0.10.9 with default settings on a second-order Suzuki formula, 5 steps",
+  "tags": [
+   "trotter-product",
+   "peephole-optimization",
+   "phase-gadget-optimization"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "b043bddd22ebc36d24b2841c71037b7d25ec14bdc251b804ce9206ecfc093a1e"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "ec7be33a878719ae562c996f9eefedf7c9818117",
+  "agent_model": "Claude Opus 5.6",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "general"
+}

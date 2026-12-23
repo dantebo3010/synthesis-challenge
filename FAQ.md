@@ -6,6 +6,8 @@ The rules are in the [README](README.md#what-counts), and the verifier in `verif
 
 **What error must my circuit meet?** The spectral-norm distance between your circuit, with its ancillas starting in |0⟩, and e^{−iHt} (or its controlled version) with every ancilla back in |0⟩, minimised over one global phase. That distance plus a small numerical margin must be at most ε = 10⁻³. The verifier simulates the whole circuit; it does not sample states.
 
+**Would these T-counts hold at a useful size?** Not as they stand. Entries are tuned to the exact error, which can be computed only for small instances. A compiler for 50 or 100 qubits has a provable bound instead, and needs more T gates to satisfy it. See [Scope](README.md#scope).
+
 **Does the global phase matter?** Not for an uncontrolled task. On a controlled task, a phase on the evolution is a relative phase on the control, so the Hamiltonian's identity term matters. Only a phase on the whole controlled operator is free.
 
 **My method is exact in the physical particle-number sector. Does that count?** No. Error is measured on the full qubit space.
@@ -26,7 +28,7 @@ The rules are in the [README](README.md#what-counts), and the verifier in `verif
 
 **Can I submit to the H₂ task?** Yes. It is a smoke test: entries there can be valid and can be records, but never significant records.
 
-**Can I use randomised methods, or numerical search on one instance?** Yes, as long as you submit one fixed circuit. Every new entry declares its `training_regime`, and a search tuned to the instance is `"instance_specific"`. Tuning only the number of steps and one shared rotation precision is still `"general"`. The board shows and filters on it, and never ranks by it.
+**Can I use randomised methods, or numerical search on one instance?** Yes, as long as you submit one fixed circuit. Every new entry declares its `training_regime`, and a search tuned to the instance is `"instance_specific"`. Tuning only the number of steps and one shared rotation precision is still `"general"`. Keeping the best of several variants, judged on this task, is `"instance_specific"`, however few you tried. The board shows and filters on it, and never ranks by it.
 
 **Must I publish my code?** No, but `provenance` has fields for a repository and a commit, and a note that lets others rebuild the circuit is worth more to them than the circuit alone.
 

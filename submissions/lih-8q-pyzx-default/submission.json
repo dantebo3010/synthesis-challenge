@@ -1,0 +1,33 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3@0.1.0"
+ ],
+ "submission_id": "lih-8q-pyzx-default",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "PyZX 0.10.9 with default settings on a second-order Suzuki formula, 1 step",
+  "tags": [
+   "trotter-product",
+   "peephole-optimization",
+   "phase-gadget-optimization"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "a396f73fe92a07d34f6bc2ef72aed2423d2518c22a9ec5799a52422b7beceaa0"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "ec7be33a878719ae562c996f9eefedf7c9818117",
+  "agent_model": "Claude Opus 5.6",
+  "agent_harness": "Claude Code"
+ },
+ "training_regime": "general"
+}

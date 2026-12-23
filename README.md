@@ -47,6 +47,8 @@ The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `s
 
 ## Scope
 
+The error is the exact one, computed from the full 2ⁿ-dimensional matrix, and entries are tuned against it. That is possible only because the instances are small. At 50 or 100 qubits nobody can compute that number, and a compiler has to work from a provable bound, which costs more T gates. So a T-count on this board is what a circuit for this instance can cost, not what the same method would cost at a useful size, and part of the saving over another method may come from the tuning. [`spikes/error_bounds.py`](spikes/error_bounds.py) measures the difference, and [`fieldnotes/`](fieldnotes/) reports it.
+
 v0.1 ranks circuits for six specific small instances. It does not show how a method scales: a circuit can win by using a property of one small instance that larger members of its family lack. [`fieldnotes/`](fieldnotes/) has a dated note on where this happens.
 
 The board measures unitary, ancilla-light compilation of product-formula-sized circuits. Measurement, feed-forward, catalysis and mixed-unitary (probabilistic) synthesis are outside the gate set, and qubitization or LCU methods do not fit under the 12-qubit cap. Error is measured on the full qubit space, a deliberate worst case: a method that is exact only in the physical particle-number sector gets no credit for that. Receipts also report Toffoli-equivalents, T-count / 4 (the measurement-assisted Toffoli cost; a unitary Toffoli costs 7 T), and a logical space-time volume, total qubits × T-count / 4 (not qubits × depth). They also report the two-qubit gate count and depth, and Pauli layers: the layers of commuting π/8 rotations left when every Clifford is pulled to the end ([arXiv:1808.02892](https://arxiv.org/abs/1808.02892)), which assumes measurement and feed-forward. None of these is ranked.
@@ -67,9 +69,20 @@ One directory per entry, `submissions/<id>/`, with `<id>` in lowercase `[a-z0-9-
   ```
 
   A run line is a qubit and its single-qubit gates in order, one letter each: `H S s X Y Z T t`, where `s` and `t` are S† and T†. A two-qubit line is `CNOT control target` or `CZ a b`. The grammar is strict (ASCII, LF line endings, one space between fields, no blank lines or comments), and each circuit has exactly one valid text. Each run is maximal and sits directly before the next two-qubit gate on its qubit, in that gate's operand order. Runs with no later two-qubit gate come last, by qubit, and CZ lists the smaller qubit first. Single-qubit gates on different qubits commute, so this placement changes neither the circuit nor any figure it is ranked on, and circuits that differ only in how those gates interleave share one text. The SHA-256 of the file is the circuit's fingerprint. `verify.dumps_circuit` writes the canonical text from a gate list.
+  A family entry has one such file per member instead, `circuit.<member>.txt`. No family is open yet.
 - `submission.json`: the common envelope, with your GitHub handle in `authors` (written with its `@`), the task, the method and the SHA-256 of `circuit.txt`. Only the ids listed under `baselines` in `suite/suite.json` are baselines, and only they may set `"baseline": true`.
 
-The 11 baselines under `submissions/baseline-*` are examples of both files. They are second-order Trotter with gridsynth rotations, tuned against the verifier.
+The baselines under `submissions/baseline-*` are examples of both files, tuned against the verifier. The 11 for single tasks are second-order Trotter with gridsynth rotations. Those for the draft families, `submissions/baseline-*-chain-suzuki4-*`, are fourth-order Suzuki formulas with one circuit per member.
+
+### Clifford+Rz circuits
+
+No open task uses this gate set yet. The verifier supports it for tasks that rank rotations instead of T gates:
+
+- **Header:** the first line is `synthesis-circuit-rz 1`.
+- **Rotations:** a run may hold `R(<angle>)`, which is diag(e^(-iθ/2), e^(iθ/2)). There are no T gates.
+- **Angles:** in radians, each written in the one spelling the parser accepts. NaN, infinity, angles out of range and angles so close to a multiple of π/2 that the gate is a Clifford are refused.
+- **Order:** two-qubit gates come in one fixed order, by layer and then by smallest qubit. Circuits that differ only in the order of two-qubit gates on disjoint qubits therefore share one text.
+- **Ranking:** rotation count, rotation depth and ancillas. They are never compared with T-counts.
 
 ## Check a circuit locally
 
